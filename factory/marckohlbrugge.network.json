@@ -1,7 +1,7 @@
 {
   "version": 0,
   "name": "marckohlbrugge",
-  "description": "A second software factory, unrelated to factory.network.json: the layout of a diagram Marc Köhlbrugge posted (x.com/marckohlbrugge/status/2128590853317026109). Work comes in from five places, is triaged in the issue tracker's inbox, waits in the backlog until someone hands it to Bridge, is picked up every minute into a Claude Code session, and ships through a pull request and a ship policy to production. Your part is the ask: a session blocked on you, or a ship that needs your yes, waits on you, and your answer resumes the work. The stages are stand-ins (marckohlbrugge.mjs).",
+  "description": "A second software factory, unrelated to factory.network.json: the layout of a diagram Marc Köhlbrugge posted (x.com/marckohlbrugge/status/2128590853317026109). Work comes in from five places, is triaged in the issue tracker's inbox, waits in the backlog until someone hands it to Bridge, is picked up every minute into a Claude Code session, and ships through a pull request and a ship policy to production. Your part is the ask: a session blocked on you, or a ship that needs your yes, waits on you, and your answer resumes the work. Its stages are marckohlbrugge.mjs: stand-in rules by default, or Claude Code calls with FACTORY_AGENT=claude (triage, the session, the review pass, the ship policy and the follow-up check judge; the rest is plumbing).",
   "budget": {
     "calls": 80
   },
@@ -43,17 +43,28 @@
         "HOME",
         "USER",
         "TMPDIR",
-        "AGENT_NEURON"
+        "AGENT_NEURON",
+        "FACTORY_AGENT",
+        "FACTORY_OPEN_PR",
+        "FACTORY_SHIP",
+        "FACTORY_LESSONS",
+        "ANTHROPIC_API_KEY"
       ],
       "maxHops": 80,
       "cost": {
         "calls": 1
       },
       "may": {
+        "connect": [
+          "api.anthropic.com:443",
+          "github.com:443",
+          "api.github.com:443"
+        ],
         "read": [
           "."
         ]
-      }
+      },
+      "timeout": 600000
     },
     {
       "id": "canceled",
@@ -67,7 +78,12 @@
         "HOME",
         "USER",
         "TMPDIR",
-        "AGENT_NEURON"
+        "AGENT_NEURON",
+        "FACTORY_AGENT",
+        "FACTORY_OPEN_PR",
+        "FACTORY_SHIP",
+        "FACTORY_LESSONS",
+        "ANTHROPIC_API_KEY"
       ],
       "maxHops": 80,
       "cost": {
@@ -91,7 +107,12 @@
         "HOME",
         "USER",
         "TMPDIR",
-        "AGENT_NEURON"
+        "AGENT_NEURON",
+        "FACTORY_AGENT",
+        "FACTORY_OPEN_PR",
+        "FACTORY_SHIP",
+        "FACTORY_LESSONS",
+        "ANTHROPIC_API_KEY"
       ],
       "maxHops": 80,
       "cost": {
@@ -115,7 +136,12 @@
         "HOME",
         "USER",
         "TMPDIR",
-        "AGENT_NEURON"
+        "AGENT_NEURON",
+        "FACTORY_AGENT",
+        "FACTORY_OPEN_PR",
+        "FACTORY_SHIP",
+        "FACTORY_LESSONS",
+        "ANTHROPIC_API_KEY"
       ],
       "maxHops": 80,
       "cost": {
@@ -139,7 +165,12 @@
         "HOME",
         "USER",
         "TMPDIR",
-        "AGENT_NEURON"
+        "AGENT_NEURON",
+        "FACTORY_AGENT",
+        "FACTORY_OPEN_PR",
+        "FACTORY_SHIP",
+        "FACTORY_LESSONS",
+        "ANTHROPIC_API_KEY"
       ],
       "maxHops": 80,
       "cost": {
@@ -148,8 +179,13 @@
       "may": {
         "read": [
           "."
+        ],
+        "write": [
+          "../work"
         ]
-      }
+      },
+      "timeout": 120000,
+      "effect": true
     },
     {
       "id": "claude-code-session",
@@ -163,18 +199,30 @@
         "HOME",
         "USER",
         "TMPDIR",
-        "AGENT_NEURON"
+        "AGENT_NEURON",
+        "FACTORY_AGENT",
+        "FACTORY_OPEN_PR",
+        "FACTORY_SHIP",
+        "FACTORY_LESSONS",
+        "ANTHROPIC_API_KEY"
       ],
       "maxHops": 80,
       "cost": {
         "calls": 1
       },
       "may": {
+        "connect": [
+          "api.anthropic.com:443"
+        ],
         "read": [
           "."
+        ],
+        "write": [
+          "../work"
         ]
       },
-      "timeout": 3600000
+      "timeout": 3600000,
+      "effect": true
     },
     {
       "id": "lessons",
@@ -188,7 +236,12 @@
         "HOME",
         "USER",
         "TMPDIR",
-        "AGENT_NEURON"
+        "AGENT_NEURON",
+        "FACTORY_AGENT",
+        "FACTORY_OPEN_PR",
+        "FACTORY_SHIP",
+        "FACTORY_LESSONS",
+        "ANTHROPIC_API_KEY"
       ],
       "maxHops": 80,
       "cost": {
@@ -197,8 +250,12 @@
       "may": {
         "read": [
           "."
+        ],
+        "write": [
+          "../runs"
         ]
-      }
+      },
+      "effect": true
     },
     {
       "id": "pull-request",
@@ -212,17 +269,29 @@
         "HOME",
         "USER",
         "TMPDIR",
-        "AGENT_NEURON"
+        "AGENT_NEURON",
+        "FACTORY_AGENT",
+        "FACTORY_OPEN_PR",
+        "FACTORY_SHIP",
+        "FACTORY_LESSONS",
+        "ANTHROPIC_API_KEY"
       ],
       "maxHops": 80,
       "cost": {
         "calls": 1
       },
       "may": {
+        "connect": [
+          "api.anthropic.com:443",
+          "github.com:443",
+          "api.github.com:443"
+        ],
         "read": [
           "."
         ]
-      }
+      },
+      "timeout": 1800000,
+      "effect": true
     },
     {
       "id": "ship-policy",
@@ -236,17 +305,26 @@
         "HOME",
         "USER",
         "TMPDIR",
-        "AGENT_NEURON"
+        "AGENT_NEURON",
+        "FACTORY_AGENT",
+        "FACTORY_OPEN_PR",
+        "FACTORY_SHIP",
+        "FACTORY_LESSONS",
+        "ANTHROPIC_API_KEY"
       ],
       "maxHops": 80,
       "cost": {
         "calls": 1
       },
       "may": {
+        "connect": [
+          "api.anthropic.com:443"
+        ],
         "read": [
           "."
         ]
-      }
+      },
+      "timeout": 900000
     },
     {
       "id": "production",
@@ -260,18 +338,28 @@
         "HOME",
         "USER",
         "TMPDIR",
-        "AGENT_NEURON"
+        "AGENT_NEURON",
+        "FACTORY_AGENT",
+        "FACTORY_OPEN_PR",
+        "FACTORY_SHIP",
+        "FACTORY_LESSONS",
+        "ANTHROPIC_API_KEY"
       ],
       "maxHops": 80,
       "cost": {
         "calls": 1
       },
       "may": {
+        "connect": [
+          "github.com:443",
+          "api.github.com:443"
+        ],
         "read": [
           "."
         ]
       },
-      "effect": true
+      "effect": true,
+      "timeout": 300000
     },
     {
       "id": "check-issue",
@@ -285,17 +373,26 @@
         "HOME",
         "USER",
         "TMPDIR",
-        "AGENT_NEURON"
+        "AGENT_NEURON",
+        "FACTORY_AGENT",
+        "FACTORY_OPEN_PR",
+        "FACTORY_SHIP",
+        "FACTORY_LESSONS",
+        "ANTHROPIC_API_KEY"
       ],
       "maxHops": 80,
       "cost": {
         "calls": 1
       },
       "may": {
+        "connect": [
+          "api.anthropic.com:443"
+        ],
         "read": [
           "."
         ]
-      }
+      },
+      "timeout": 600000
     },
     {
       "id": "bridge",
@@ -309,7 +406,12 @@
         "HOME",
         "USER",
         "TMPDIR",
-        "AGENT_NEURON"
+        "AGENT_NEURON",
+        "FACTORY_AGENT",
+        "FACTORY_OPEN_PR",
+        "FACTORY_SHIP",
+        "FACTORY_LESSONS",
+        "ANTHROPIC_API_KEY"
       ],
       "maxHops": 80,
       "cost": {
@@ -333,7 +435,12 @@
         "HOME",
         "USER",
         "TMPDIR",
-        "AGENT_NEURON"
+        "AGENT_NEURON",
+        "FACTORY_AGENT",
+        "FACTORY_OPEN_PR",
+        "FACTORY_SHIP",
+        "FACTORY_LESSONS",
+        "ANTHROPIC_API_KEY"
       ],
       "maxHops": 80,
       "cost": {
@@ -367,7 +474,12 @@
         "HOME",
         "USER",
         "TMPDIR",
-        "AGENT_NEURON"
+        "AGENT_NEURON",
+        "FACTORY_AGENT",
+        "FACTORY_OPEN_PR",
+        "FACTORY_SHIP",
+        "FACTORY_LESSONS",
+        "ANTHROPIC_API_KEY"
       ],
       "maxHops": 80,
       "cost": {

@@ -8,10 +8,12 @@
 //                            (models.json), answering in the stage's schema
 //
 // Both return the same shape, so a route never depends on which one ran.
-import { spawn } from 'node:child_process';
 import { readFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { claude, live } from './claude.mjs';
+
+export { live };
 
 const HERE = dirname(fileURLToPath(import.meta.url));
 const SENSITIVE = /\b(auth|login|password|token|secret|session|permission|payment)s?\b/;
@@ -95,15 +97,6 @@ const STAGES = {
   },
 };
 
-const TOOLS = {
-  read: ['Read', 'Grep', 'Glob', 'Bash(git log:*)', 'Bash(git diff:*)', 'Bash(git show:*)', 'Bash(git status:*)', 'Bash(gh pr diff:*)', 'Bash(gh pr view:*)', 'Bash(ls:*)'],
-  check: ['Read', 'Grep', 'Glob', 'Bash(git diff:*)', 'Bash(git status:*)', 'Bash(npm test:*)', 'Bash(npm run:*)', 'Bash(node:*)', 'Bash(ls:*)'],
-  web: ['Read', 'Grep', 'Glob', 'Bash(curl:*)', 'Bash(git log:*)', 'Bash(ls:*)'],
-  write: ['Read', 'Grep', 'Glob', 'Edit', 'Write', 'Bash(git diff:*)', 'Bash(git status:*)', 'Bash(git add:*)', 'Bash(git commit:*)', 'Bash(npm test:*)', 'Bash(npm run:*)', 'Bash(npm install:*)', 'Bash(node:*)', 'Bash(ls:*)', 'Bash(mkdir:*)'],
-};
-
-export const live = () => process.env.FACTORY_AGENT === 'claude';
-
 /** The model, effort and spending cap for a stage (models.json: a default and per-stage changes). */
 function settings(stage) {
   const m = JSON.parse(readFileSync(join(HERE, 'models.json'), 'utf8'));
@@ -117,42 +110,14 @@ function prompt(stage, task) {
   return `${read('_factory.md')}\n\n${read(`${stage}.md`)}\n\nThe task, as it reaches you:\n\n${JSON.stringify(shown, null, 2)}\n`;
 }
 
-function claude(stage, task) {
-  const s = settings(stage);
+function run(stage, task) {
   // Before build, a stage reads the repo; from build on, the task's worktree.
-  const where = task.worktree ?? task.repo;
-  if (!where) throw new Error(`${stage}: the task names no repo (an ask for a real stage needs { repo })`);
-  const args = [
-    '-p', prompt(stage, task),
-    '--model', s.model, '--effort', s.effort,
-    '--output-format', 'json',
-    '--json-schema', JSON.stringify(STAGES[stage].schema),
-    '--permission-mode', 'dontAsk',
-    '--allowedTools', ...TOOLS[STAGES[stage].tools],
-    '--max-budget-usd', String(s.maxBudgetUsd),
-  ];
+  const cwd = task.worktree ?? task.repo;
+  if (!cwd) throw new Error(`${stage}: the task names no repo (an ask for a real stage needs { repo })`);
   // Build carries the context of the stage before it (the spec, or its own last
   // attempt); review and security start fresh on purpose: fresh eyes.
-  const from = STAGES[stage].resume ? (task.sessions?.build ?? task.sessions?.spec) : null;
-  if (from) args.push('--resume', from, '--fork-session');
-  return new Promise((done, fail) => {
-    const child = spawn('claude', args, { cwd: where, stdio: ['ignore', 'pipe', 'pipe'] });
-    let out = '';
-    let err = '';
-    child.stdout.on('data', (d) => (out += d));
-    child.stderr.on('data', (d) => (err += d));
-    child.on('error', fail);
-    child.on('close', (code) => {
-      let j;
-      try {
-        j = JSON.parse(out);
-      } catch {
-        return fail(new Error(`${stage}: claude exited ${code} with no JSON: ${err.slice(0, 300)}`));
-      }
-      if (j.is_error || !j.structured_output) return fail(new Error(`${stage}: ${j.subtype ?? 'error'}: ${String(j.result ?? err).slice(0, 300)}`));
-      done({ ...j.structured_output, _session: j.session_id, _cost: j.total_cost_usd ?? 0 });
-    });
-  });
+  const resume = STAGES[stage].resume ? (task.sessions?.build ?? task.sessions?.spec) : undefined;
+  return claude(stage, { prompt: prompt(stage, task), schema: STAGES[stage].schema, tools: STAGES[stage].tools, settings: settings(stage), cwd, resume });
 }
 
 /**
@@ -161,5 +126,5 @@ function claude(stage, task) {
  */
 export async function judge(stage, task) {
   if (!STAGES[stage]) throw new Error(`no judgement for ${stage}`);
-  return live() ? claude(stage, task) : STAGES[stage].stub(task);
+  return live() ? run(stage, task) : STAGES[stage].stub(task);
 }
