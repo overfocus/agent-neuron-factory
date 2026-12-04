@@ -1,0 +1,16 @@
+{
+  "name": "agent-neuron-factory",
+  "version": "0.0.0",
+  "private": true,
+  "description": "A software factory as an agent-neuron network: stages, transitions and human checkpoints in one network file.",
+  "license": "MIT",
+  "type": "module",
+  "engines": {
+    "node": ">=22"
+  },
+  "scripts": {
+    "check": "node --test --test-concurrency=1 test/*.test.mjs",
+    "ask": "node bin/factory.mjs ask",
+    "pin": "node bin/factory.mjs pin"
+  }
+}

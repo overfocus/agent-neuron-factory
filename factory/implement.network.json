@@ -1,0 +1,14 @@
+{
+  "version": 0,
+  "name": "implement",
+  "description": "The implement stage, composed: build the change, then verify it end to end. Sealed: the factory sees one call and its one reply. A real build stage puts its swarm here (an `each` over the parts of a change, say) without touching the factory file.",
+  "entry": "build",
+  "exit": "verify",
+  "neurons": [
+    { "id": "build", "description": "Writes the change on the task's branch (an effect: a crash after it starts is `unknown`, not a failure).", "serve": ["node", "stage.mjs", "build"], "effect": true, "may": { "read": ["."] } },
+    { "id": "verify", "description": "Checks the built change end to end: runs the app and clicks through what was built.", "serve": ["node", "stage.mjs", "verify"], "may": { "read": ["."] } }
+  ],
+  "links": [
+    { "from": "build", "to": "verify" }
+  ]
+}
