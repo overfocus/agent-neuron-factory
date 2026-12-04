@@ -1,0 +1,17 @@
+{
+  "version": 0,
+  "name": "qa",
+  "description": "The QA graph, apart from the factory: a sweep wakes on a schedule, plans the pages of the app to check, checks each page on its own, and files one GitHub issue per bug it finds (never the same bug twice while its issue is open). A sweep is { sweep: { id, repo, url, pages? } }.",
+  "budget": { "calls": 60 },
+  "neurons": [
+    { "id": "tick", "description": "Where a sweep comes in: from the schedule, or by hand (npm run qa).", "source": true },
+    { "id": "plan", "description": "Lists the pages and flows to check (the sweep's own `pages`, or the app's routes) and fans out one signal per page.", "run": ["node", "qa.mjs", "plan"], "each": true, "timeout": 600000, "cost": { "calls": 1 }, "env": ["HOME", "USER", "TMPDIR", "AGENT_NEURON", "FACTORY_AGENT", "ANTHROPIC_API_KEY"], "may": { "connect": ["api.anthropic.com:443"], "read": ["."] } },
+    { "id": "check", "description": "Checks one page of the running app for bugs that reached the frontend; fans out one signal per bug, and is quiet for a page that works. Three pages at a time.", "run": ["node", "qa.mjs", "check"], "each": true, "maxInflight": 3, "timeout": 900000, "retry": { "times": 1, "wait": 5000 }, "cost": { "calls": 1 }, "env": ["HOME", "USER", "TMPDIR", "AGENT_NEURON", "FACTORY_AGENT", "ANTHROPIC_API_KEY"], "may": { "connect": ["api.anthropic.com:443"], "read": ["."] } },
+    { "id": "file", "description": "Files the bug as a GitHub issue, unless one with its fingerprint is open. One at a time, so two pages finding the same bug file it once. A leaf: its answers are the sweep's result.", "run": ["node", "qa.mjs", "file"], "effect": true, "maxInflight": 1, "timeout": 120000, "cost": { "calls": 1 }, "env": ["HOME", "USER", "TMPDIR", "AGENT_NEURON", "FACTORY_AGENT", "QA_FILE_ISSUES"], "may": { "connect": ["api.github.com:443"], "read": ["."] } }
+  ],
+  "links": [
+    { "from": "tick", "to": "plan" },
+    { "from": "plan", "to": "check" },
+    { "from": "check", "to": "file" }
+  ]
+}
