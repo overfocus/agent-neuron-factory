@@ -1,26 +1,45 @@
 #!/usr/bin/env node
-// npm run ask -- "<the ask>" [--id T-1]   runs one ask through the factory; a checkpoint opens the desk (its address is printed)
-// npm run pin                           writes the engine's commit to ENGINE
-import { join } from 'node:path';
+// npm run ask -- "<the ask>" [--id T-1] [--repo <path> --real]
+//     runs one ask through the factory. Without --real the stages are the
+//     stand-ins; with --real each stage is a Claude Code call working in
+//     <repo> (a git checkout), and its build happens on a branch in work/.
+//     A checkpoint prints the desk's address: answer there.
+//     FACTORY_OPEN_PR=1 lets finish push the branch and open a draft pull request.
+// npm run pin
+//     writes the engine's commit to ENGINE
+import { existsSync } from 'node:fs';
+import { join, resolve } from 'node:path';
 import { pin, ROOT, runFactory, tasks, warnOnMismatch } from '../lib/engine.mjs';
 
 const [cmd, ...rest] = process.argv.slice(2);
+const flag = (name) => {
+  const at = rest.indexOf(name);
+  return at >= 0 ? rest.splice(at, 2)[1] : undefined;
+};
 
 if (cmd === 'pin') {
   console.error(`ENGINE = ${pin()}`);
 } else if (cmd === 'ask') {
-  const at = rest.indexOf('--id');
-  const id = at >= 0 ? rest.splice(at, 2)[1] : `T-${Date.now().toString(36)}`;
+  const real = rest.includes('--real');
+  if (real) rest.splice(rest.indexOf('--real'), 1);
+  const id = flag('--id') ?? `T-${Date.now().toString(36)}`;
+  const repoArg = flag('--repo');
   const ask = rest.join(' ').trim();
-  if (!ask) {
-    console.error('usage: npm run ask -- "<the ask>" [--id T-1]');
+  const repo = repoArg && resolve(repoArg);
+  if (!ask || (real && !repo)) {
+    console.error('usage: npm run ask -- "<the ask>" [--id T-1] [--repo <path> --real]');
+    process.exit(2);
+  }
+  if (repo && !existsSync(join(repo, '.git'))) {
+    console.error(`${repo} is not a git checkout`);
     process.exit(2);
   }
   warnOnMismatch();
   const dir = join(ROOT, 'runs', `${new Date().toISOString().replace(/[:.]/g, '-')}-${id}`);
-  const { code, result } = await runFactory([{ id, ask }], {
+  const { code, result } = await runFactory([{ id, ask, ...(repo && { repo }) }], {
     dir,
-    onDesk: (url) => console.error(`a person is needed: ${url}`),
+    real,
+    onDesk: (url) => console.error(`desk: ${url} (a checkpoint, if the task reaches one, is answered there)`),
     onLog: (line) => console.error(line),
   });
   const task = tasks(result)[id];
@@ -28,6 +47,6 @@ if (cmd === 'pin') {
   console.error(`trace and result: ${dir}`);
   process.exit(code ?? 1);
 } else {
-  console.error('usage: node bin/factory.mjs ask "<the ask>" | pin');
+  console.error('usage: node bin/factory.mjs ask "<the ask>" [--repo <path> --real] | pin');
   process.exit(2);
 }

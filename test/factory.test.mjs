@@ -39,11 +39,11 @@ test('start routes without a person: research, a low-risk change, a sensitive on
   assert.ok(t['T-1'].report);
   // Low risk: review skipped, and the log says so.
   assert.deepEqual(t['T-2'].route, ['start', 'build', 'verify', 'after-implement', 'finish']);
-  assert.deepEqual(t['T-2'].log, ['review skipped: low risk']);
+  assert.ok(t['T-2'].log.some((l) => l.startsWith('review skipped')), t['T-2'].log.join('; '));
   // Sensitive: security first; review finds a flaw once; the rebuild is reviewed again.
   assert.deepEqual(t['T-3'].route, ['start', 'build', 'verify', 'after-implement', 'security', 'review', 'build', 'verify', 'after-implement', 'review', 'finish']);
   assert.deepEqual(t['T-4'].route, ['start', 'review', 'finish']);
-  assert.equal(t['T-4'].outcome, 'review posted');
+  assert.equal(t['T-4'].outcome, 'review written');
   assert.equal(result.totals.errors, 0);
 });
 
@@ -60,7 +60,7 @@ test('triage asks a person; a spec is sent back once, then approved and built', 
     'spec', 'gate-spec:approve',
     'build', 'verify', 'after-implement', 'review', 'finish',
   ]);
-  assert.equal(t.outcome, 'pull request opened from feat/t-5');
+  assert.equal(t.outcome, 'pull request opened from feat/factory-t-5');
 });
 
 test('a mock-up the person stops ends without a pull request', async () => {

@@ -6,32 +6,32 @@
   "neurons": [
     { "id": "ask", "description": "Where an ask comes in: { id, ask }.", "source": true },
 
-    { "id": "start", "description": "Routes the ask: a question about the code to research, a mock-up to design, a plan to spec, a trivial change to implement, a pull request to review, anything unclear to triage.", "serve": ["node", "stage.mjs", "start"], "maxHops": 80, "cost": { "calls": 1 }, "may": { "read": ["."] } },
+    { "id": "start", "description": "Routes the ask: a question about the code to research, a mock-up to design, a plan to spec, a trivial change to implement, a pull request to review, anything unclear to triage.", "serve": ["node", "stage.mjs", "start"], "timeout": 300000, "env": ["HOME", "USER", "TMPDIR", "AGENT_NEURON", "FACTORY_AGENT", "FACTORY_OPEN_PR", "ANTHROPIC_API_KEY"], "maxHops": 80, "cost": { "calls": 1 }, "may": { "connect": ["api.anthropic.com:443"], "read": ["."] } },
 
-    { "id": "research", "description": "Answers a question about the code in a read-only worker and collapses it to a short report. A leaf: its answer is the run's result.", "serve": ["node", "stage.mjs", "research"], "maxHops": 80, "cost": { "calls": 1 }, "may": { "read": ["."] } },
+    { "id": "research", "description": "Answers a question about the code in a read-only worker and collapses it to a short report. A leaf: its answer is the run's result.", "serve": ["node", "stage.mjs", "research"], "timeout": 900000, "env": ["HOME", "USER", "TMPDIR", "AGENT_NEURON", "FACTORY_AGENT", "FACTORY_OPEN_PR", "ANTHROPIC_API_KEY"], "maxHops": 80, "cost": { "calls": 1 }, "may": { "connect": ["api.anthropic.com:443"], "read": ["."] } },
 
-    { "id": "triage", "description": "Works out the scope of an unclear ask and puts its questions to a person, with a recommended next stage.", "serve": ["node", "stage.mjs", "triage"], "maxHops": 80, "cost": { "calls": 1 }, "may": { "read": ["."] } },
+    { "id": "triage", "description": "Works out the scope of an unclear ask and puts its questions to a person, with a recommended next stage.", "serve": ["node", "stage.mjs", "triage"], "timeout": 900000, "env": ["HOME", "USER", "TMPDIR", "AGENT_NEURON", "FACTORY_AGENT", "FACTORY_OPEN_PR", "ANTHROPIC_API_KEY"], "maxHops": 80, "cost": { "calls": 1 }, "may": { "connect": ["api.anthropic.com:443"], "read": ["."] } },
     { "id": "ask-triage", "description": "A person answers triage's questions by choosing the next stage.", "human": true, "timeout": 86400000, "maxHops": 80, "cost": { "calls": 0 } },
-    { "id": "gate-triage", "description": "Joins triage's task with the person's choice and routes it.", "serve": ["node", "stage.mjs", "gate-triage"], "threshold": 2, "within": 86400000, "maxHops": 80, "cost": { "calls": 1 }, "may": { "read": ["."] } },
+    { "id": "gate-triage", "description": "Joins triage's task with the person's choice and routes it.", "serve": ["node", "stage.mjs", "gate-triage"], "env": ["HOME", "USER", "TMPDIR", "AGENT_NEURON", "FACTORY_AGENT", "FACTORY_OPEN_PR", "ANTHROPIC_API_KEY"], "threshold": 2, "within": 86400000, "maxHops": 80, "cost": { "calls": 1 }, "may": { "read": ["."] } },
 
-    { "id": "design", "description": "Mocks the change up for a person to look at.", "serve": ["node", "stage.mjs", "design"], "maxHops": 80, "cost": { "calls": 1 }, "may": { "read": ["."] } },
+    { "id": "design", "description": "Mocks the change up for a person to look at.", "serve": ["node", "stage.mjs", "design"], "timeout": 900000, "env": ["HOME", "USER", "TMPDIR", "AGENT_NEURON", "FACTORY_AGENT", "FACTORY_OPEN_PR", "ANTHROPIC_API_KEY"], "maxHops": 80, "cost": { "calls": 1 }, "may": { "connect": ["api.anthropic.com:443"], "read": ["."] } },
     { "id": "ask-design", "description": "A person approves the mock-up, sends it back, or stops the task.", "human": true, "timeout": 86400000, "maxHops": 80, "cost": { "calls": 0 } },
-    { "id": "gate-design", "description": "Joins the design with the person's choice and routes it.", "serve": ["node", "stage.mjs", "gate-design"], "threshold": 2, "within": 86400000, "maxHops": 80, "cost": { "calls": 1 }, "may": { "read": ["."] } },
+    { "id": "gate-design", "description": "Joins the design with the person's choice and routes it.", "serve": ["node", "stage.mjs", "gate-design"], "env": ["HOME", "USER", "TMPDIR", "AGENT_NEURON", "FACTORY_AGENT", "FACTORY_OPEN_PR", "ANTHROPIC_API_KEY"], "threshold": 2, "within": 86400000, "maxHops": 80, "cost": { "calls": 1 }, "may": { "read": ["."] } },
 
-    { "id": "spec", "description": "Writes the plan: what changes, and the checks that say it is done.", "serve": ["node", "stage.mjs", "spec"], "maxHops": 80, "cost": { "calls": 1 }, "may": { "read": ["."] } },
+    { "id": "spec", "description": "Writes the plan: what changes, and the checks that say it is done.", "serve": ["node", "stage.mjs", "spec"], "timeout": 900000, "env": ["HOME", "USER", "TMPDIR", "AGENT_NEURON", "FACTORY_AGENT", "FACTORY_OPEN_PR", "ANTHROPIC_API_KEY"], "maxHops": 80, "cost": { "calls": 1 }, "may": { "connect": ["api.anthropic.com:443"], "read": ["."] } },
     { "id": "ask-spec", "description": "A person approves the spec, sends it back, or stops the task.", "human": true, "timeout": 86400000, "maxHops": 80, "cost": { "calls": 0 } },
-    { "id": "gate-spec", "description": "Joins the spec with the person's choice and routes it.", "serve": ["node", "stage.mjs", "gate-spec"], "threshold": 2, "within": 86400000, "maxHops": 80, "cost": { "calls": 1 }, "may": { "read": ["."] } },
+    { "id": "gate-spec", "description": "Joins the spec with the person's choice and routes it.", "serve": ["node", "stage.mjs", "gate-spec"], "env": ["HOME", "USER", "TMPDIR", "AGENT_NEURON", "FACTORY_AGENT", "FACTORY_OPEN_PR", "ANTHROPIC_API_KEY"], "threshold": 2, "within": 86400000, "maxHops": 80, "cost": { "calls": 1 }, "may": { "read": ["."] } },
 
-    { "id": "implement", "description": "Builds the change and checks it end to end in a browser: a composed neuron, so whatever swarm builds it stays inside.", "network": "implement.network.json", "effect": true, "maxHops": 80, "cost": { "calls": 3 }, "may": { "read": ["."] } },
-    { "id": "after-implement", "description": "Hands the built change on: to review by default, to security when it touches a sensitive surface, straight to finish when its whole effect is obvious on sight.", "serve": ["node", "stage.mjs", "after-implement"], "maxHops": 80, "cost": { "calls": 1 }, "may": { "read": ["."] } },
+    { "id": "implement", "description": "Builds the change and checks it end to end in a browser: a composed neuron, so whatever swarm builds it stays inside.", "network": "implement.network.json", "timeout": 3600000, "effect": true, "maxHops": 80, "cost": { "calls": 3 }, "may": { "connect": ["api.anthropic.com:443"], "read": ["."], "write": ["../work"] } },
+    { "id": "after-implement", "description": "Hands the built change on: to review by default, to security when it touches a sensitive surface, straight to finish when its whole effect is obvious on sight.", "serve": ["node", "stage.mjs", "after-implement"], "timeout": 300000, "env": ["HOME", "USER", "TMPDIR", "AGENT_NEURON", "FACTORY_AGENT", "FACTORY_OPEN_PR", "ANTHROPIC_API_KEY"], "maxHops": 80, "cost": { "calls": 1 }, "may": { "connect": ["api.anthropic.com:443"], "read": ["."] } },
 
-    { "id": "security", "description": "A dedicated pass over a change that touches a security-sensitive surface; escalates to a person with proposed changes when it finds something.", "serve": ["node", "stage.mjs", "security"], "maxHops": 80, "cost": { "calls": 1 }, "may": { "read": ["."] } },
+    { "id": "security", "description": "A dedicated pass over a change that touches a security-sensitive surface; escalates to a person with proposed changes when it finds something.", "serve": ["node", "stage.mjs", "security"], "timeout": 1200000, "env": ["HOME", "USER", "TMPDIR", "AGENT_NEURON", "FACTORY_AGENT", "FACTORY_OPEN_PR", "ANTHROPIC_API_KEY"], "maxHops": 80, "cost": { "calls": 1 }, "may": { "connect": ["api.anthropic.com:443"], "read": ["."] } },
     { "id": "ask-security", "description": "A person decides on security's proposed changes: apply them, accept the change as it is, or stop.", "human": true, "timeout": 86400000, "maxHops": 80, "cost": { "calls": 0 } },
-    { "id": "gate-security", "description": "Joins the finding with the person's choice and routes it.", "serve": ["node", "stage.mjs", "gate-security"], "threshold": 2, "within": 86400000, "maxHops": 80, "cost": { "calls": 1 }, "may": { "read": ["."] } },
+    { "id": "gate-security", "description": "Joins the finding with the person's choice and routes it.", "serve": ["node", "stage.mjs", "gate-security"], "env": ["HOME", "USER", "TMPDIR", "AGENT_NEURON", "FACTORY_AGENT", "FACTORY_OPEN_PR", "ANTHROPIC_API_KEY"], "threshold": 2, "within": 86400000, "maxHops": 80, "cost": { "calls": 1 }, "may": { "read": ["."] } },
 
-    { "id": "review", "description": "Adversarial code review of the change (or of a pull request the ask names): back to implement with findings, or on to finish.", "serve": ["node", "stage.mjs", "review"], "maxHops": 80, "cost": { "calls": 1 }, "may": { "read": ["."] } },
+    { "id": "review", "description": "Adversarial code review of the change (or of a pull request the ask names): back to implement with findings, or on to finish.", "serve": ["node", "stage.mjs", "review"], "timeout": 1200000, "env": ["HOME", "USER", "TMPDIR", "AGENT_NEURON", "FACTORY_AGENT", "FACTORY_OPEN_PR", "ANTHROPIC_API_KEY"], "maxHops": 80, "cost": { "calls": 1 }, "may": { "connect": ["api.anthropic.com:443"], "read": ["."] } },
 
-    { "id": "finish", "description": "Opens the pull request and stops there: merging is a person's call, outside the factory. A leaf: its answer is the run's result.", "serve": ["node", "stage.mjs", "finish"], "effect": true, "maxHops": 80, "cost": { "calls": 1 }, "may": { "read": ["."] } }
+    { "id": "finish", "description": "Opens the pull request and stops there: merging is a person's call, outside the factory. A leaf: its answer is the run's result.", "serve": ["node", "stage.mjs", "finish"], "timeout": 120000, "env": ["HOME", "USER", "TMPDIR", "AGENT_NEURON", "FACTORY_AGENT", "FACTORY_OPEN_PR", "ANTHROPIC_API_KEY"], "effect": true, "maxHops": 80, "cost": { "calls": 1 }, "may": { "connect": ["github.com:443", "api.github.com:443"], "read": ["."] } }
   ],
   "links": [
     { "from": "ask", "to": "start" },
@@ -66,6 +66,7 @@
     { "from": "gate-spec", "to": "finish" },
 
     { "from": "implement", "to": "after-implement" },
+    { "from": "after-implement", "to": "implement" },
     { "from": "after-implement", "to": "review" },
     { "from": "after-implement", "to": "security" },
     { "from": "after-implement", "to": "finish" },
