@@ -11,6 +11,8 @@
 //     they are Claude Code calls reading <repo> and fetching <url>.
 //     QA_FILE_ISSUES=1 lets it file the issues; otherwise it prints what it would file.
 //     A schedule runs this same command (README: Run the QA graph on a schedule).
+// Both name their run in runs/current.json, so agent-neuron-viz's ?attach page
+// can follow it as it happens (README: Watch a run).
 // npm run pin
 //     writes the engine's commit to ENGINE
 import { existsSync } from 'node:fs';
@@ -45,6 +47,7 @@ if (cmd === 'pin') {
   const { code, result } = await runFactory([{ id, ask, ...(repo && { repo }) }], {
     dir,
     real,
+    announce: `${id}: ${ask}`,
     onDesk: (url) => console.error(`desk: ${url} (a checkpoint, if the task reaches one, is answered there)`),
     onLog: (line) => console.error(line),
   });
@@ -66,7 +69,7 @@ if (cmd === 'pin') {
   }
   warnOnMismatch();
   const dir = join(ROOT, 'runs', `${new Date().toISOString().replace(/[:.]/g, '-')}-${id}`);
-  const { code, result } = await runQa([{ id, url, ...(repo && { repo }), ...(pages && { pages }) }], { dir, real, onLog: (line) => console.error(line) });
+  const { code, result } = await runQa([{ id, url, ...(repo && { repo }), ...(pages && { pages }) }], { dir, real, announce: `${id}: QA sweep of ${url}`, onLog: (line) => console.error(line) });
   const found = (result?.traces ?? []).flatMap((t) => t.answers.map((a) => a.payload));
   console.log(JSON.stringify({ sweep: id, bugs: found, failures: (result?.traces ?? []).flatMap((t) => t.failures) }, null, 2));
   console.error(`trace and result: ${dir}`);
