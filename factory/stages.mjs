@@ -1,15 +1,18 @@
-// What each stage decides. These are stand-ins: plain rules over the words of
-// the ask, so a run is the same every time and the routing can be tested. A
-// real stage (an agent with this stage's prompt) replaces one function here
-// and keeps its contract: take the task, return { payload, to } or null.
+// What each stage does with a task: ask for the stage's judgement (judge.mjs:
+// a stand-in, or Claude Code with FACTORY_AGENT=claude) and turn it into a
+// route. Every route is here, so the routes are the same whichever judged.
 //
 // The task rides in the payload from stage to stage:
-//   { id, ask, route: [stage, ...], log: [line, ...], ...what stages add }
+//   { id, ask, repo?, route: [stage, ...], log: [line, ...], sessions: {stage: id}, costUsd, ...what stages add }
 // `route` is the path so far, so the result says how the task went.
+import { spawnSync } from 'node:child_process';
+import { existsSync, mkdirSync } from 'node:fs';
+import { dirname, join, resolve } from 'node:path';
+import { fileURLToPath } from 'node:url';
+import { judge, live } from './judge.mjs';
 
-const has = (task, re) => re.test(task.ask.toLowerCase());
-const SENSITIVE = /\b(auth|login|password|token|secret|session|permission|payment)s?\b/;
-const LOW_RISK = /\b(typo|copy|wording|flag|config|bump)\b/;
+const WORK = resolve(dirname(fileURLToPath(import.meta.url)), '..', 'work');
+const MAX_BUILDS = 3;
 
 /** The task as it leaves a stage: its route extended, the desk fields dropped. */
 function on(task, stage, add = {}) {
@@ -17,21 +20,21 @@ function on(task, stage, add = {}) {
   return { ...rest, ...add, route: [...(task.route ?? []), stage] };
 }
 
+/** A judgement's session and cost, kept on the task. */
+function spent(task, stage, j) {
+  if (!j._session) return {};
+  return { sessions: { ...task.sessions, [stage]: j._session }, costUsd: Math.round(((task.costUsd ?? 0) + j._cost) * 1e4) / 1e4 };
+}
+
 /** A checkpoint: the task goes to the person and, held, to the gate that joins their choice. */
 function checkpoint(task, name, title, notes, options, recommended) {
   return {
-    payload: {
-      ...task,
-      title,
-      notes,
-      options: options.map(([id, label]) => ({ id, label, text: id })),
-      proposal: recommended,
-    },
+    payload: { ...task, title, notes, options: options.map(([id, label]) => ({ id, label, text: id })), proposal: recommended },
     to: [`ask-${name}`, `gate-${name}`],
   };
 }
 
-/** Where each gate sends a choice; a choice it does not know (an edited reply) is a revise with the text as the note. */
+/** Where each gate sends a choice; a choice it does not know (an edited reply) is a revise, with the text kept in the log. */
 const GATES = {
   'gate-triage': { design: 'design', spec: 'spec', implement: 'implement', stop: 'finish' },
   'gate-design': { approve: 'spec', revise: 'design', stop: 'finish' },
@@ -40,97 +43,136 @@ const GATES = {
 };
 const REVISE = { 'gate-triage': 'spec', 'gate-design': 'design', 'gate-spec': 'spec', 'gate-security': 'implement' };
 
+function git(cwd, ...args) {
+  const r = spawnSync('git', ['-C', cwd, ...args], { encoding: 'utf8' });
+  if (r.status !== 0) throw new Error(`git ${args.join(' ')}: ${r.stderr.trim()}`);
+  return r.stdout.trim();
+}
+
+/** The task's own worktree and branch, made on its first build (real stages only). */
+function worktree(task) {
+  const branch = `feat/factory-${task.id.toLowerCase().replace(/[^a-z0-9-]/g, '-')}`;
+  if (!live()) return { branch };
+  if (task.worktree && existsSync(task.worktree)) return { branch, worktree: task.worktree };
+  mkdirSync(WORK, { recursive: true });
+  const dir = join(WORK, branch.replace(/\//g, '-'));
+  git(task.repo, 'worktree', 'add', '-b', branch, dir);
+  return { branch, worktree: dir };
+}
+
 const STAGES = {
-  start(input) {
-    const task = on({ route: [], log: [], ...input }, 'start');
-    if (/\b(review|look at)\b.*\b(pr|pull request)\b/.test(task.ask.toLowerCase())) return { payload: { ...task, pr: true }, to: ['review'] };
-    if (/\?\s*$/.test(task.ask)) return { payload: task, to: ['research'] };
-    if (has(task, /\b(mock|mock-up|mockup|sketch|prototype)\b/)) return { payload: task, to: ['design'] };
-    if (has(task, /\b(plan|spec)\b/)) return { payload: task, to: ['spec'] };
-    if (has(task, LOW_RISK)) return { payload: { ...task, risk: 'low' }, to: ['implement'] };
-    return { payload: task, to: ['triage'] };
+  async start(input) {
+    const task = on({ route: [], log: [], sessions: {}, ...input }, 'start');
+    const j = await judge('start', task);
+    const t = { ...task, ...spent(task, 'start', j), risk: j.risk, log: [...task.log, `start: ${j.why}`] };
+    if (j.next === 'review') return { payload: { ...t, pr: j.pr || true }, to: ['review'] };
+    return { payload: t, to: [j.next] };
   },
 
-  research(task) {
-    return { payload: on(task, 'research', { report: `A short report answering: ${task.ask}` }) };
+  async research(task) {
+    const j = await judge('research', task);
+    return { payload: on(task, 'research', { ...spent(task, 'research', j), report: j.report }) };
   },
 
-  triage(task) {
-    const t = on(task, 'triage', { log: [...task.log, 'scope unclear: asked a person'] });
-    return checkpoint(t, 'triage', `What should happen to ${task.id}?`, [task.ask, 'Recommended: a spec before building.'], [
+  async triage(task) {
+    const j = await judge('triage', task);
+    const t = on(task, 'triage', { ...spent(task, 'triage', j), log: [...task.log, `triage: ${j.summary}`] });
+    return checkpoint(t, 'triage', `What should happen to ${task.id}?`, [j.summary, ...j.questions, `Recommended: ${j.recommend}`], [
       ['spec', 'Write a spec first'],
       ['design', 'Mock it up'],
       ['implement', 'Build it'],
       ['stop', 'Stop'],
-    ], 'spec');
+    ], j.recommend);
   },
 
-  design(task) {
-    const t = on(task, 'design', { mock: `mock-up for ${task.id}` });
-    return checkpoint(t, 'design', `Mock-up for ${task.id}`, [task.ask], [['approve', 'Approve'], ['revise', 'Send it back'], ['stop', 'Stop']], 'approve');
+  async design(task) {
+    const j = await judge('design', task);
+    const t = on(task, 'design', { ...spent(task, 'design', j), mock: j.mock });
+    return checkpoint(t, 'design', `Mock-up for ${task.id}`, [j.summary, j.mock], [['approve', 'Approve'], ['revise', 'Send it back'], ['stop', 'Stop']], 'approve');
   },
 
-  spec(task) {
-    const t = on(task, 'spec', { spec: { checks: [`${task.id} does what was asked`] } });
-    return checkpoint(t, 'spec', `Spec for ${task.id}`, [task.ask], [['approve', 'Approve'], ['revise', 'Send it back'], ['stop', 'Stop']], 'approve');
+  async spec(task) {
+    const j = await judge('spec', task);
+    const t = on(task, 'spec', { ...spent(task, 'spec', j), spec: { text: j.spec, checks: j.checks } });
+    return checkpoint(t, 'spec', `Spec for ${task.id}`, [j.summary, j.spec, ...j.checks.map((c) => `check: ${c}`)], [['approve', 'Approve'], ['revise', 'Send it back'], ['stop', 'Stop']], 'approve');
   },
 
-  build(task) {
-    return { payload: on(task, 'build', { builds: (task.builds ?? 0) + 1, branch: `feat/${task.id.toLowerCase()}` }) };
+  async build(task) {
+    const t = { ...task, ...worktree(task) };
+    const j = await judge('build', t);
+    return { payload: on(t, 'build', { ...spent(t, 'build', j), builds: (t.builds ?? 0) + 1, built: { summary: j.summary, files: j.files, tests: j.tests } }) };
   },
 
-  verify(task) {
-    const ui = has(task, /\b(page|button|form|screen|ui)\b/);
-    return { payload: on(task, 'verify', { verified: ui ? ['browser: clicked through the change'] : ['tests'] }) };
+  async verify(task) {
+    const j = await judge('verify', task);
+    return { payload: on(task, 'verify', { ...spent(task, 'verify', j), verified: { passed: j.passed, checks: j.checks } }) };
   },
 
-  'after-implement'(task) {
+  async 'after-implement'(task) {
     const t = on(task, 'after-implement');
-    if (has(t, SENSITIVE) && !t.security) return { payload: t, to: ['security'] };
-    if (t.risk === 'low' && !t.security && !t.reviews) return { payload: { ...t, log: [...t.log, 'review skipped: low risk'] }, to: ['finish'] };
-    return { payload: t, to: ['review'] };
+    if (task.verified && !task.verified.passed) {
+      if (t.builds < MAX_BUILDS) return { payload: { ...t, log: [...t.log, 'verify failed: built again'] }, to: ['implement'] };
+      return { payload: { ...t, stopped: true, log: [...t.log, `verify failed ${t.builds} times: stopped`] }, to: ['finish'] };
+    }
+    // A rebuild after review, or after a security finding, is always reviewed; security runs once.
+    if (t.reviews || t.security) return { payload: t, to: ['review'] };
+    const j = await judge('after-implement', t);
+    const u = { ...t, ...spent(t, 'after-implement', j) };
+    if (j.security && !t.security) return { payload: u, to: ['security'] };
+    if (!j.review) return { payload: { ...u, log: [...u.log, `review skipped: ${j.why}`] }, to: ['finish'] };
+    return { payload: u, to: ['review'] };
   },
 
-  security(task) {
-    if (task.ask.includes('[escalate]') && !task.security) {
-      const t = on(task, 'security', { security: 'escalated', proposed: ['rotate the session token on login'] });
-      return checkpoint(t, 'security', `Security finding on ${task.id}`, ['Proposed: rotate the session token on login'], [
+  async security(task) {
+    const j = await judge('security', task);
+    if (j.verdict === 'escalate') {
+      const t = on(task, 'security', { ...spent(task, 'security', j), security: 'escalated', proposed: j.proposed });
+      return checkpoint(t, 'security', `Security finding on ${task.id}`, [j.why, ...j.proposed.map((p) => `Proposed: ${p}`)], [
         ['apply', 'Apply the proposed changes'],
         ['accept', 'Accept as it is'],
         ['stop', 'Stop'],
       ], 'apply');
     }
-    return { payload: on(task, 'security', { security: 'passed' }), to: ['review'] };
+    return { payload: on(task, 'security', { ...spent(task, 'security', j), security: 'passed' }), to: ['review'] };
   },
 
-  review(task) {
+  async review(task) {
+    const j = await judge('review', task);
     const reviews = (task.reviews ?? 0) + 1;
-    if (task.pr) return { payload: on(task, 'review', { reviews, verdict: 'reviewed the pull request' }), to: ['finish'] };
-    if (task.ask.includes('[flaw]') && reviews === 1) {
-      return { payload: on(task, 'review', { reviews, log: [...task.log, 'review: one finding, sent back'] }), to: ['implement'] };
+    const t = on(task, 'review', { ...spent(task, 'review', j), reviews, findings: j.findings });
+    if (task.pr) return { payload: t, to: ['finish'] };
+    if (j.verdict === 'fix' && (task.builds ?? 0) < MAX_BUILDS) {
+      return { payload: { ...t, log: [...t.log, `review: ${j.findings.length} finding(s), sent back`] }, to: ['implement'] };
     }
-    return { payload: on(task, 'review', { reviews }), to: ['finish'] };
+    return { payload: t, to: ['finish'] };
   },
 
-  finish(task) {
-    const stopped = task.stopped === true;
-    const outcome = task.pr ? 'review posted' : stopped ? 'stopped' : `pull request opened from ${task.branch}`;
-    return { payload: on(task, 'finish', { outcome }) };
+  async finish(task) {
+    const t = on(task, 'finish');
+    if (task.pr) return { payload: { ...t, outcome: 'review written' } };
+    if (task.stopped) return { payload: { ...t, outcome: 'stopped' } };
+    if (!live()) return { payload: { ...t, outcome: `pull request opened from ${task.branch}` } };
+    // The branch is ready. Pushing it and opening a draft pull request is opt-in;
+    // merging is never the factory's.
+    if (process.env.FACTORY_OPEN_PR !== '1') return { payload: { ...t, outcome: `branch ready, not pushed: ${task.branch}` } };
+    git(task.worktree, 'push', '-u', 'origin', task.branch);
+    const r = spawnSync('gh', ['pr', 'create', '--draft', '--fill', '--head', task.branch], { cwd: task.worktree, encoding: 'utf8' });
+    if (r.status !== 0) throw new Error(`gh pr create: ${r.stderr.trim()}`);
+    return { payload: { ...t, outcome: `draft pull request: ${r.stdout.trim()}` } };
   },
 };
 
 function gate(name, inputs) {
   const task = inputs.find((v) => v && typeof v === 'object');
   const said = inputs.find((v) => typeof v === 'string');
-  if (!task || said === undefined) throw new Error(`${name} needs the task and a person's choice, got ${JSON.stringify(inputs)}`);
+  if (!task || said === undefined) throw new Error(`${name} needs the task and a person's choice, got ${JSON.stringify(inputs).slice(0, 200)}`);
   const choice = said.trim();
-  const next = GATES[name][choice] ?? REVISE[name];
-  const add = GATES[name][choice] ? {} : { log: [...task.log, `${name}: sent back: ${choice}`] };
-  const out = on(task, `${name}:${GATES[name][choice] ? choice : 'revise'}`, add);
-  return { payload: next === 'finish' && choice === 'stop' ? { ...out, stopped: true } : out, to: [next] };
+  const known = GATES[name][choice];
+  const out = on(task, `${name}:${known ? choice : 'revise'}`, known ? {} : { log: [...task.log, `${name}: a person wrote: ${choice}`] });
+  return { payload: known === 'finish' ? { ...out, stopped: true } : out, to: [known ?? REVISE[name]] };
 }
 
-export function decide(stage, payload, inputs) {
+export async function decide(stage, payload, inputs) {
   if (stage in GATES) return gate(stage, inputs ?? [payload]);
   const fn = STAGES[stage];
   if (!fn) throw new Error(`no stage named ${stage}`);
