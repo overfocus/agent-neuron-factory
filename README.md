@@ -160,6 +160,31 @@ trace. The viewer's own Run button can't run the factory, because the engine's
 MCP tools refuse networks with a human neuron, so runs go through the command
 line and the viewer watches them.
 
+## A second factory: marckohlbrugge
+
+`factory/marckohlbrugge.network.json` is a separate network, unrelated to
+`factory.network.json`. It follows the layout of a diagram Marc Köhlbrugge
+posted of his own software factory
+([the post](https://x.com/marckohlbrugge/status/2128590853317026109)). Its
+stages are stand-ins in `factory/marckohlbrugge.mjs`, with no Claude Code calls
+yet. Markers in an issue's text choose the route (listed at the top of that
+file).
+
+| In the diagram | In the network |
+|---|---|
+| Where work comes from: Sentry, report forms, customers, agents, you | five `source` neurons, all linked to `triage` |
+| Triage (decline / accept), Canceled | `triage` hands to `backlog` or `canceled` |
+| Backlog and Todo; 6 months untouched | `backlog` hands to `handed-to-bridge` once the issue is assigned, to `canceled` when stale, and otherwise forwards nothing (`to: []`) |
+| Handed to Bridge, agent-pickup (every minute), Claude Code session | three stages in a row; what a session reads is described on `claude-code-session` |
+| Lessons and project facts (corrections) | `lessons`, a leaf the session sends a correction to |
+| Pull request, Ship policy (merge / needs your yes), Production, Bridge | stages in a row; `bridge` is the leaf where a shipped issue ends |
+| Check: issue, "when its date arrives" | `check-issue` hands a due follow-up back to `handed-to-bridge`. The engine has no clock, so a check not yet due forwards nothing |
+| Your part: an ask for you, waiting on you, you answer, work resumes | `ask-for-you` sends the ask to `you-answer` (a `human` neuron, on the desk) and to `waiting-on-you`, a gate with threshold 2 that joins the held work with your answer. Answer or yes resumes at `agent-pickup`; close cancels |
+
+The diagram's dashed "you decide what comes next" line runs from Bridge back to
+You. It isn't a link here, because a source can't receive. Your next idea comes
+in as a new input at `you`.
+
 ## Next
 
 1. **A task board.** `triage` opens and updates a GitHub issue per task.
