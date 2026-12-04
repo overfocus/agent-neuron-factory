@@ -1,0 +1,9 @@
+{
+  "default": { "model": "claude-opus-5-5", "effort": "medium", "maxBudgetUsd": 2 },
+  "stages": {
+    "triage": { "model": "claude-haiku-5-5", "effort": "low", "maxBudgetUsd": 1 },
+    "session": { "effort": "high", "maxBudgetUsd": 10 },
+    "review": { "effort": "high", "maxBudgetUsd": 4 },
+    "check-issue": { "model": "claude-haiku-5-5", "effort": "low", "maxBudgetUsd": 1 }
+  }
+}

@@ -166,9 +166,38 @@ line and the viewer watches them.
 `factory.network.json`. It follows the layout of a diagram Marc Köhlbrugge
 posted of his own software factory
 ([the post](https://x.com/marckohlbrugge/status/2128590853317026109)). Its
-stages are stand-ins in `factory/marckohlbrugge.mjs`, with no Claude Code calls
-yet. Markers in an issue's text choose the route (listed at the top of that
-file).
+stages are in `factory/marckohlbrugge.mjs`. By default they're stand-ins, and
+markers in an issue's text choose the route (listed at the top of that file).
+With `--real`, five stages ask Claude Code (`claude -p`, through the shared
+`factory/claude.mjs`), with their prompts in `factory/prompts/marckohlbrugge/`
+and their models in `factory/marckohlbrugge.models.json`:
+
+| Stage | Claude Code decides | Model | Tools |
+|---|---|---|---|
+| `triage` | accept or decline, a duplicate's number, labels | Haiku | read the repo, `gh issue list/view` |
+| `claude-code-session` | does the work and commits, or asks you one question; the handoff; a correction for the lessons | Opus, high effort | edit and commit in the issue's worktree, run tests |
+| `pull-request` | the review pass: green, or changes with findings | Opus, high effort | read, run tests |
+| `ship-policy` | in scope or not; whether it touches billing, auth, email to users or data loss | Opus | read |
+| `check-issue` | the dated follow-up and when it's due | Haiku | read |
+
+The rest is code: `agent-pickup` makes the worktree (`work/`, branch
+`feat/marc-<id>`), `lessons` appends to `runs/lessons.md` (or
+`FACTORY_LESSONS`), and the gate joins your answer. Merging takes three things:
+a green review, the change staying in scope, and nothing sensitive in it.
+Anything else becomes an ask for you. A yes ships the work as it is, without
+another session. An answer to a blocked session resumes that same session
+(`--resume`, as a fork).
+
+```sh
+npm run marc -- "Fix the crash on the invoice page" --from sentry --repo ../some-app --real
+```
+
+Effects stay off until you turn them on. `FACTORY_OPEN_PR=1` lets
+`pull-request` push the branch and open a draft PR. `FACTORY_SHIP=1` lets
+`production` mark it ready and merge it, and a merge to main is a production
+deploy. Without them, a run ends at `bridge` with "ready to merge, not merged".
+A follow-up check due later (usually in 24 hours) is written into the result
+but not run, because the engine has no clock.
 
 | In the diagram | In the network |
 |---|---|

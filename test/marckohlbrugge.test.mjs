@@ -59,8 +59,9 @@ test('your part: a blocked session resumes on your answer, a sensitive ship wait
       issue('you', { id: 'M-5', ask: 'Pick the chart library [blocked]' }),
       issue('agents', { id: 'M-6', ask: 'Change the billing retry window' }),
       issue('you', { id: 'M-7', ask: 'Move the auth cookie to a new domain' }),
+      issue('report-forms', { id: 'M-8', ask: 'Tidy the footer links [changes]' }),
     ],
-    { 'M-5': ['answer'], 'M-6': ['yes'], 'M-7': ['close'] },
+    { 'M-5': ['answer'], 'M-6': ['yes'], 'M-7': ['close'], 'M-8': ['yes'] },
   );
   assert.equal(code, 0);
   assert.deepEqual(out['M-5'].route.slice(0, 7), ['triage', 'backlog', 'handed-to-bridge', 'agent-pickup', 'claude-code-session', 'ask-for-you', 'waiting-on-you']);
@@ -72,4 +73,8 @@ test('your part: a blocked session resumes on your answer, a sensitive ship wait
   assert.equal(out['M-6'].outcome, 'shipped');
   assert.deepEqual(out['M-7'].route.slice(-4), ['ship-policy', 'ask-for-you', 'waiting-on-you', 'canceled']);
   assert.equal(out['M-7'].outcome, 'closed by you');
+  // The review pass wanted changes; your yes ships it anyway, and the findings stay on the issue.
+  assert.deepEqual(out['M-8'].review.findings, ['the stand-in review wants changes']);
+  assert.equal(out['M-8'].why, 'the review pass wants changes');
+  assert.equal(out['M-8'].outcome, 'shipped');
 });

@@ -13,11 +13,17 @@
 //     A schedule runs this same command (README: Run the QA graph on a schedule).
 // Both name their run in runs/current.json, so agent-neuron-viz's ?attach page
 // can follow it as it happens (README: Watch a run).
+// npm run marc -- "<the issue>" [--from sentry] [--id M-1] [--repo <path> --real]
+//     runs one issue through the second factory (marckohlbrugge.network.json),
+//     in at the source --from names (sentry, report-forms, customers, agents,
+//     you; default you). With --real its stages are Claude Code calls and its
+//     session works on a branch in work/. FACTORY_OPEN_PR=1 lets it push and
+//     open a draft PR; FACTORY_SHIP=1 lets it merge (a production deploy).
 // npm run pin
 //     writes the engine's commit to ENGINE
 import { existsSync } from 'node:fs';
 import { join, resolve } from 'node:path';
-import { pin, ROOT, runFactory, runQa, tasks, warnOnMismatch } from '../lib/engine.mjs';
+import { pin, ROOT, runFactory, runMarc, runQa, tasks, warnOnMismatch } from '../lib/engine.mjs';
 
 const [cmd, ...rest] = process.argv.slice(2);
 const flag = (name) => {
@@ -74,7 +80,37 @@ if (cmd === 'pin') {
   console.log(JSON.stringify({ sweep: id, bugs: found, failures: (result?.traces ?? []).flatMap((t) => t.failures) }, null, 2));
   console.error(`trace and result: ${dir}`);
   process.exit(code ?? 1);
+} else if (cmd === 'marc') {
+  const real = rest.includes('--real');
+  if (real) rest.splice(rest.indexOf('--real'), 1);
+  const id = flag('--id') ?? `M-${Date.now().toString(36)}`;
+  const from = flag('--from') ?? 'you';
+  const repoArg = flag('--repo');
+  const repo = repoArg && resolve(repoArg);
+  const ask = rest.join(' ').trim();
+  const SOURCES = ['sentry', 'report-forms', 'customers', 'agents', 'you'];
+  if (!ask || (real && !repo) || !SOURCES.includes(from)) {
+    console.error(`usage: npm run marc -- "<the issue>" [--from ${SOURCES.join('|')}] [--id M-1] [--repo <path> --real]`);
+    process.exit(2);
+  }
+  if (repo && !existsSync(join(repo, '.git'))) {
+    console.error(`${repo} is not a git checkout`);
+    process.exit(2);
+  }
+  warnOnMismatch();
+  const dir = join(ROOT, 'runs', `${new Date().toISOString().replace(/[:.]/g, '-')}-${id}`);
+  const { code, result } = await runMarc([{ id, ask, from, ...(repo && { repo }) }], {
+    dir,
+    real,
+    announce: `${id}: ${ask}`,
+    onDesk: (url) => console.error(`desk: ${url} (an ask for you, if the issue reaches one, is answered there)`),
+    onLog: (line) => console.error(line),
+  });
+  const out = (result?.traces ?? []).flatMap((t) => t.answers.map((a) => a.payload));
+  console.log(JSON.stringify({ issue: id, answers: out, failures: (result?.traces ?? []).flatMap((t) => t.failures) }, null, 2));
+  console.error(`trace and result: ${dir}`);
+  process.exit(code ?? 1);
 } else {
-  console.error('usage: node bin/factory.mjs ask "<the ask>" [--repo <path> --real] | qa --url <url> [--repo <path> --real] | pin');
+  console.error('usage: node bin/factory.mjs ask "<the ask>" [--repo <path> --real] | qa --url <url> [--repo <path> --real] | marc "<the issue>" [--from you] [--repo <path> --real] | pin');
   process.exit(2);
 }

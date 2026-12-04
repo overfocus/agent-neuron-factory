@@ -12,6 +12,7 @@
     "check": "node --test --test-concurrency=1 test/*.test.mjs",
     "ask": "node bin/factory.mjs ask",
     "qa": "node bin/factory.mjs qa",
+    "marc": "node bin/factory.mjs marc",
     "pin": "node bin/factory.mjs pin"
   }
 }

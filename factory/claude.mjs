@@ -1,0 +1,56 @@
+// One Claude Code call (`claude -p`), shared by both factories' real stages:
+// a prompt, a JSON schema the answer must fit, the tools it may use, and the
+// model, effort and spending cap. It runs in `cwd` and answers the schema's
+// object, plus the session it ran in (`_session`) and what it cost (`_cost`).
+import { spawn } from 'node:child_process';
+
+export const live = () => process.env.FACTORY_AGENT === 'claude';
+
+export const TOOLS = {
+  read: ['Read', 'Grep', 'Glob', 'Bash(git log:*)', 'Bash(git diff:*)', 'Bash(git show:*)', 'Bash(git status:*)', 'Bash(gh pr diff:*)', 'Bash(gh pr view:*)', 'Bash(ls:*)'],
+  check: ['Read', 'Grep', 'Glob', 'Bash(git diff:*)', 'Bash(git status:*)', 'Bash(npm test:*)', 'Bash(npm run:*)', 'Bash(node:*)', 'Bash(ls:*)'],
+  web: ['Read', 'Grep', 'Glob', 'Bash(curl:*)', 'Bash(git log:*)', 'Bash(ls:*)'],
+  write: ['Read', 'Grep', 'Glob', 'Edit', 'Write', 'Bash(git diff:*)', 'Bash(git status:*)', 'Bash(git add:*)', 'Bash(git commit:*)', 'Bash(npm test:*)', 'Bash(npm run:*)', 'Bash(npm install:*)', 'Bash(node:*)', 'Bash(ls:*)', 'Bash(mkdir:*)'],
+  issues: ['Read', 'Grep', 'Glob', 'Bash(git log:*)', 'Bash(ls:*)', 'Bash(gh issue list:*)', 'Bash(gh issue view:*)'],
+};
+
+/**
+ * @param {string} name   the stage, for errors
+ * @param {object} o
+ * @param {string} o.prompt
+ * @param {object} o.schema
+ * @param {string} o.tools     a key of TOOLS
+ * @param {{model: string, effort: string, maxBudgetUsd: number}} o.settings
+ * @param {string} o.cwd
+ * @param {string} [o.resume]  a session to resume, as a fork
+ */
+export function claude(name, { prompt, schema, tools, settings, cwd, resume }) {
+  const args = [
+    '-p', prompt,
+    '--model', settings.model, '--effort', settings.effort,
+    '--output-format', 'json',
+    '--json-schema', JSON.stringify(schema),
+    '--permission-mode', 'dontAsk',
+    '--allowedTools', ...TOOLS[tools],
+    '--max-budget-usd', String(settings.maxBudgetUsd),
+  ];
+  if (resume) args.push('--resume', resume, '--fork-session');
+  return new Promise((done, fail) => {
+    const child = spawn('claude', args, { cwd, stdio: ['ignore', 'pipe', 'pipe'] });
+    let out = '';
+    let err = '';
+    child.stdout.on('data', (d) => (out += d));
+    child.stderr.on('data', (d) => (err += d));
+    child.on('error', fail);
+    child.on('close', (code) => {
+      let j;
+      try {
+        j = JSON.parse(out);
+      } catch {
+        return fail(new Error(`${name}: claude exited ${code} with no JSON: ${err.slice(0, 300)}`));
+      }
+      if (j.is_error || !j.structured_output) return fail(new Error(`${name}: ${j.subtype ?? 'error'}: ${String(j.result ?? err).slice(0, 300)}`));
+      done({ ...j.structured_output, _session: j.session_id, _cost: j.total_cost_usd ?? 0 });
+    });
+  });
+}
