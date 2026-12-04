@@ -1,0 +1,487 @@
+{
+  "version": 0,
+  "name": "marckohlbrugge",
+  "description": "A second software factory, unrelated to factory.network.json: the layout of a diagram Marc Köhlbrugge posted (x.com/marckohlbrugge/status/2128590853317026109). Work comes in from five places, is triaged in the issue tracker's inbox, waits in the backlog until someone hands it to Bridge, is picked up every minute into a Claude Code session, and ships through a pull request and a ship policy to production. Your part is the ask: a session blocked on you, or a ship that needs your yes, waits on you, and your answer resumes the work. The stages are stand-ins (marckohlbrugge.mjs).",
+  "budget": {
+    "calls": 80
+  },
+  "neurons": [
+    {
+      "id": "sentry",
+      "description": "Where work comes from: errors in production.",
+      "source": true
+    },
+    {
+      "id": "report-forms",
+      "description": "Where work comes from: reports from inside the apps.",
+      "source": true
+    },
+    {
+      "id": "customers",
+      "description": "Where work comes from: support email, through the help desk.",
+      "source": true
+    },
+    {
+      "id": "agents",
+      "description": "Where work comes from: follow-ups and dated checks.",
+      "source": true
+    },
+    {
+      "id": "you",
+      "description": "Where work comes from: your ideas, requests and bets.",
+      "source": true
+    },
+    {
+      "id": "triage",
+      "description": "The tracker's inbox: not accepted yet. Labels and duplicates are suggested; it accepts the issue into the backlog or declines it.",
+      "serve": [
+        "node",
+        "marckohlbrugge.mjs",
+        "triage"
+      ],
+      "env": [
+        "HOME",
+        "USER",
+        "TMPDIR",
+        "AGENT_NEURON"
+      ],
+      "maxHops": 80,
+      "cost": {
+        "calls": 1
+      },
+      "may": {
+        "read": [
+          "."
+        ]
+      }
+    },
+    {
+      "id": "canceled",
+      "description": "Declined, a duplicate, left alone too long, or closed by you. A leaf.",
+      "serve": [
+        "node",
+        "marckohlbrugge.mjs",
+        "canceled"
+      ],
+      "env": [
+        "HOME",
+        "USER",
+        "TMPDIR",
+        "AGENT_NEURON"
+      ],
+      "maxHops": 80,
+      "cost": {
+        "calls": 1
+      },
+      "may": {
+        "read": [
+          "."
+        ]
+      }
+    },
+    {
+      "id": "backlog",
+      "description": "Backlog and Todo: accepted. Nothing starts on its own from here: the issue waits until you assign it to Bridge, and six months untouched cancels it.",
+      "serve": [
+        "node",
+        "marckohlbrugge.mjs",
+        "backlog"
+      ],
+      "env": [
+        "HOME",
+        "USER",
+        "TMPDIR",
+        "AGENT_NEURON"
+      ],
+      "maxHops": 80,
+      "cost": {
+        "calls": 1
+      },
+      "may": {
+        "read": [
+          "."
+        ]
+      }
+    },
+    {
+      "id": "handed-to-bridge",
+      "description": "You assign the issue to Bridge, or its check date arrives. The tracker tells Bridge, which queues it.",
+      "serve": [
+        "node",
+        "marckohlbrugge.mjs",
+        "handed-to-bridge"
+      ],
+      "env": [
+        "HOME",
+        "USER",
+        "TMPDIR",
+        "AGENT_NEURON"
+      ],
+      "maxHops": 80,
+      "cost": {
+        "calls": 1
+      },
+      "may": {
+        "read": [
+          "."
+        ]
+      }
+    },
+    {
+      "id": "agent-pickup",
+      "description": "On your Mac, every minute: opens a worktree and a terminal tab for the issue, and starts the session (work --go). Work you answered resumes here.",
+      "serve": [
+        "node",
+        "marckohlbrugge.mjs",
+        "agent-pickup"
+      ],
+      "env": [
+        "HOME",
+        "USER",
+        "TMPDIR",
+        "AGENT_NEURON"
+      ],
+      "maxHops": 80,
+      "cost": {
+        "calls": 1
+      },
+      "may": {
+        "read": [
+          "."
+        ]
+      }
+    },
+    {
+      "id": "claude-code-session",
+      "description": "Reads the issue and its history, does the work, and writes the handoff comment. It reads rules and skills (dotfiles: CLAUDE.md and skills), lessons and project facts, and production read-only (databases, Sentry, a browser). Blocked on you, it asks; a correction goes to the lessons.",
+      "serve": [
+        "node",
+        "marckohlbrugge.mjs",
+        "claude-code-session"
+      ],
+      "env": [
+        "HOME",
+        "USER",
+        "TMPDIR",
+        "AGENT_NEURON"
+      ],
+      "maxHops": 80,
+      "cost": {
+        "calls": 1
+      },
+      "may": {
+        "read": [
+          "."
+        ]
+      },
+      "timeout": 3600000
+    },
+    {
+      "id": "lessons",
+      "description": "Lessons and project facts: the session's corrections, written down for the next session. A leaf.",
+      "serve": [
+        "node",
+        "marckohlbrugge.mjs",
+        "lessons"
+      ],
+      "env": [
+        "HOME",
+        "USER",
+        "TMPDIR",
+        "AGENT_NEURON"
+      ],
+      "maxHops": 80,
+      "cost": {
+        "calls": 1
+      },
+      "may": {
+        "read": [
+          "."
+        ]
+      }
+    },
+    {
+      "id": "pull-request",
+      "description": "On GitHub, as the Bridge bot. CI runs, then a review pass.",
+      "serve": [
+        "node",
+        "marckohlbrugge.mjs",
+        "pull-request"
+      ],
+      "env": [
+        "HOME",
+        "USER",
+        "TMPDIR",
+        "AGENT_NEURON"
+      ],
+      "maxHops": 80,
+      "cost": {
+        "calls": 1
+      },
+      "may": {
+        "read": [
+          "."
+        ]
+      }
+    },
+    {
+      "id": "ship-policy",
+      "description": "Asked for, in scope and green: merge. Billing, auth, email to users, data loss: stop, and ask for your yes.",
+      "serve": [
+        "node",
+        "marckohlbrugge.mjs",
+        "ship-policy"
+      ],
+      "env": [
+        "HOME",
+        "USER",
+        "TMPDIR",
+        "AGENT_NEURON"
+      ],
+      "maxHops": 80,
+      "cost": {
+        "calls": 1
+      },
+      "may": {
+        "read": [
+          "."
+        ]
+      }
+    },
+    {
+      "id": "production",
+      "description": "Push to main, then the deploy. Every deploy writes a dated follow-up check.",
+      "serve": [
+        "node",
+        "marckohlbrugge.mjs",
+        "production"
+      ],
+      "env": [
+        "HOME",
+        "USER",
+        "TMPDIR",
+        "AGENT_NEURON"
+      ],
+      "maxHops": 80,
+      "cost": {
+        "calls": 1
+      },
+      "may": {
+        "read": [
+          "."
+        ]
+      },
+      "effect": true
+    },
+    {
+      "id": "check-issue",
+      "description": "Check: issue. A dated follow-up, like a look at the logs a day after a deploy. When its date arrives it goes back to Bridge.",
+      "serve": [
+        "node",
+        "marckohlbrugge.mjs",
+        "check-issue"
+      ],
+      "env": [
+        "HOME",
+        "USER",
+        "TMPDIR",
+        "AGENT_NEURON"
+      ],
+      "maxHops": 80,
+      "cost": {
+        "calls": 1
+      },
+      "may": {
+        "read": [
+          "."
+        ]
+      }
+    },
+    {
+      "id": "bridge",
+      "description": "Bridge: revenue, models and what shipped, per product. You decide what comes next. A leaf.",
+      "serve": [
+        "node",
+        "marckohlbrugge.mjs",
+        "bridge"
+      ],
+      "env": [
+        "HOME",
+        "USER",
+        "TMPDIR",
+        "AGENT_NEURON"
+      ],
+      "maxHops": 80,
+      "cost": {
+        "calls": 1
+      },
+      "may": {
+        "read": [
+          "."
+        ]
+      }
+    },
+    {
+      "id": "ask-for-you",
+      "description": "An ask for you: a decision, approval or action, as its own small issue that blocks the work.",
+      "serve": [
+        "node",
+        "marckohlbrugge.mjs",
+        "ask-for-you"
+      ],
+      "env": [
+        "HOME",
+        "USER",
+        "TMPDIR",
+        "AGENT_NEURON"
+      ],
+      "maxHops": 80,
+      "cost": {
+        "calls": 1
+      },
+      "may": {
+        "read": [
+          "."
+        ]
+      }
+    },
+    {
+      "id": "you-answer",
+      "description": "Your part: comment on the ask, or close it.",
+      "human": true,
+      "timeout": 86400000,
+      "maxHops": 80,
+      "cost": {
+        "calls": 0
+      }
+    },
+    {
+      "id": "waiting-on-you",
+      "description": "Waiting on you: joins the blocked work with your answer. An answer resumes the work at agent-pickup; closing it cancels the issue.",
+      "serve": [
+        "node",
+        "marckohlbrugge.mjs",
+        "waiting-on-you"
+      ],
+      "env": [
+        "HOME",
+        "USER",
+        "TMPDIR",
+        "AGENT_NEURON"
+      ],
+      "maxHops": 80,
+      "cost": {
+        "calls": 1
+      },
+      "may": {
+        "read": [
+          "."
+        ]
+      },
+      "threshold": 2,
+      "within": 86400000
+    }
+  ],
+  "links": [
+    {
+      "from": "sentry",
+      "to": "triage"
+    },
+    {
+      "from": "report-forms",
+      "to": "triage"
+    },
+    {
+      "from": "customers",
+      "to": "triage"
+    },
+    {
+      "from": "agents",
+      "to": "triage"
+    },
+    {
+      "from": "you",
+      "to": "triage"
+    },
+    {
+      "from": "triage",
+      "to": "backlog"
+    },
+    {
+      "from": "triage",
+      "to": "canceled"
+    },
+    {
+      "from": "backlog",
+      "to": "handed-to-bridge"
+    },
+    {
+      "from": "backlog",
+      "to": "canceled"
+    },
+    {
+      "from": "handed-to-bridge",
+      "to": "agent-pickup"
+    },
+    {
+      "from": "agent-pickup",
+      "to": "claude-code-session"
+    },
+    {
+      "from": "claude-code-session",
+      "to": "pull-request"
+    },
+    {
+      "from": "claude-code-session",
+      "to": "lessons"
+    },
+    {
+      "from": "claude-code-session",
+      "to": "ask-for-you"
+    },
+    {
+      "from": "pull-request",
+      "to": "ship-policy"
+    },
+    {
+      "from": "ship-policy",
+      "to": "production"
+    },
+    {
+      "from": "ship-policy",
+      "to": "ask-for-you"
+    },
+    {
+      "from": "production",
+      "to": "bridge"
+    },
+    {
+      "from": "production",
+      "to": "check-issue"
+    },
+    {
+      "from": "check-issue",
+      "to": "handed-to-bridge"
+    },
+    {
+      "from": "ask-for-you",
+      "to": "you-answer"
+    },
+    {
+      "from": "ask-for-you",
+      "to": "waiting-on-you"
+    },
+    {
+      "from": "you-answer",
+      "to": "waiting-on-you"
+    },
+    {
+      "from": "waiting-on-you",
+      "to": "agent-pickup"
+    },
+    {
+      "from": "waiting-on-you",
+      "to": "canceled"
+    }
+  ]
+}
