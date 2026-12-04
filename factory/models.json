@@ -1,12 +1,14 @@
 {
   "default": { "model": "claude-opus-5-5", "effort": "medium", "maxBudgetUsd": 2 },
   "stages": {
-    "start": { "effort": "low", "maxBudgetUsd": 1 },
-    "research": { "effort": "low" },
-    "after-implement": { "effort": "low", "maxBudgetUsd": 1 },
+    "start": { "model": "claude-haiku-5-5", "effort": "low", "maxBudgetUsd": 1 },
+    "research": { "model": "claude-haiku-5-5", "effort": "low" },
+    "after-implement": { "model": "claude-haiku-5-5", "effort": "low", "maxBudgetUsd": 1 },
     "build": { "effort": "high", "maxBudgetUsd": 10 },
     "verify": { "maxBudgetUsd": 3 },
     "security": { "effort": "high", "maxBudgetUsd": 4 },
-    "review": { "effort": "high", "maxBudgetUsd": 4 }
+    "review": { "effort": "high", "maxBudgetUsd": 4 },
+    "qa-plan": { "effort": "low", "maxBudgetUsd": 1 },
+    "qa-check": { "maxBudgetUsd": 2 }
   }
 }

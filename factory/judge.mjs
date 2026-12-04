@@ -82,11 +82,23 @@ const STAGES = {
     stub: (t) => (t.ask.includes('[flaw]') && !t.reviews ? { verdict: 'fix', findings: ['one finding'] } : { verdict: 'pass', findings: [] }),
     tools: 'read',
   },
+  // The QA graph (qa.network.json).
+  'qa-plan': {
+    schema: obj({ pages: { type: 'array', items: obj({ path: str, what: str }) } }),
+    stub: (t) => ({ pages: (t.pages ?? ['/', '/about']).map((path) => ({ path, what: `the page at ${path}` })) }),
+    tools: 'read',
+  },
+  'qa-check': {
+    schema: obj({ bugs: { type: 'array', items: obj({ title: str, body: str, cause: str, severity: { enum: ['high', 'normal', 'low'] } }) } }),
+    stub: (t) => ({ bugs: t.page.path.includes('broken') ? [{ title: `${t.page.path} is broken`, body: `The stand-in check found ${t.page.path} broken.`, cause: `routes.mjs:${t.page.path.length}`, severity: 'normal' }] : [] }),
+    tools: 'web',
+  },
 };
 
 const TOOLS = {
   read: ['Read', 'Grep', 'Glob', 'Bash(git log:*)', 'Bash(git diff:*)', 'Bash(git show:*)', 'Bash(git status:*)', 'Bash(gh pr diff:*)', 'Bash(gh pr view:*)', 'Bash(ls:*)'],
   check: ['Read', 'Grep', 'Glob', 'Bash(git diff:*)', 'Bash(git status:*)', 'Bash(npm test:*)', 'Bash(npm run:*)', 'Bash(node:*)', 'Bash(ls:*)'],
+  web: ['Read', 'Grep', 'Glob', 'Bash(curl:*)', 'Bash(git log:*)', 'Bash(ls:*)'],
   write: ['Read', 'Grep', 'Glob', 'Edit', 'Write', 'Bash(git diff:*)', 'Bash(git status:*)', 'Bash(git add:*)', 'Bash(git commit:*)', 'Bash(npm test:*)', 'Bash(npm run:*)', 'Bash(npm install:*)', 'Bash(node:*)', 'Bash(ls:*)', 'Bash(mkdir:*)'],
 };
 

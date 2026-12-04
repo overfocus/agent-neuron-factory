@@ -6,7 +6,7 @@ import { mkdtempSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { test } from 'node:test';
-import { check, FACTORY, ROOT, runFactory, tasks } from '../lib/engine.mjs';
+import { check, FACTORY, QA, ROOT, runFactory, runQa, tasks } from '../lib/engine.mjs';
 
 const dir = () => mkdtempSync(join(tmpdir(), 'factory-'));
 
@@ -16,8 +16,8 @@ function person(script) {
   return (item) => left[item.neuron]?.shift() ?? null;
 }
 
-test('both network files pass the engine check', () => {
-  for (const f of [FACTORY, join(ROOT, 'factory', 'implement.network.json')]) {
+test('every network file passes the engine check', () => {
+  for (const f of [FACTORY, QA, join(ROOT, 'factory', 'implement.network.json')]) {
     const r = check(f);
     assert.ok(r.ok, r.out);
   }
@@ -84,4 +84,17 @@ test('security escalates to a person, whose choice applies the proposed change',
     'build', 'verify', 'after-implement', 'review', 'finish',
   ]);
   assert.deepEqual(t.proposed, ['rotate the session token on login']);
+});
+
+test('a QA sweep checks every page and files one issue per bug, the same bug with the same fingerprint', async () => {
+  const pages = ['/', '/broken', '/pricing', '/broken-cart'];
+  const one = await runQa([{ id: 'Q-1', url: 'http://127.0.0.1:1', pages }], { dir: dir() });
+  const two = await runQa([{ id: 'Q-2', url: 'http://127.0.0.1:1', pages }], { dir: dir() });
+  assert.equal(one.code, 0);
+  const filed = (r) => r.result.traces.flatMap((t) => t.answers.map((a) => a.payload)).sort((a, b) => a.page.localeCompare(b.page));
+  assert.deepEqual(filed(one).map((f) => f.page), ['/broken', '/broken-cart']);
+  assert.ok(filed(one).every((f) => f.filed === false && /^[0-9a-f]{12}$/.test(f.fingerprint)));
+  // A later sweep that finds the same bugs names them the same way, which is what keeps an open issue from being filed twice.
+  assert.deepEqual(filed(two).map((f) => f.fingerprint), filed(one).map((f) => f.fingerprint));
+  assert.equal(one.result.totals.errors, 0);
 });

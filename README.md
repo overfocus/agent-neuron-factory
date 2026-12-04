@@ -40,6 +40,7 @@ finish: opens the pull request and stops; merging stays a person's call
 | Skip review when the change is obvious | `after-implement` reads the diff and may send it straight to `finish`; the task's `log` says why. Review is the default, and a rebuild after a review or a security finding is always reviewed |
 | A security pass on sensitive surfaces | `after-implement` sends a diff that touches auth, sessions, secrets, permissions or payments to `security`, which can escalate to a person with proposed changes |
 | The agent verifies its own build | `verify` runs the repository's tests and checks the spec's acceptance checks; a failed verify builds again, at most three times |
+| A QA agent graph on a cron | [`factory/qa.network.json`](factory/qa.network.json): plan the pages, check each, file an issue per bug (below) |
 | Token cost against quality | `budget` and `cost`: every trace has a pool of calls, and the trace records what each stage spent |
 | Loops (review sends work back) | Cycles, bounded by `maxHops` |
 | Writing code is a side effect | `implement`, `build` and `finish` are `effect: true`, so a crash after they start is `unknown`, never a false failure |
@@ -59,7 +60,8 @@ whoever judged. The judgement comes from one of two places:
   a JSON schema for its answer. Read-only stages get `Read`, `Grep` and
   read-only `git`; `build` may edit, run the tests and commit; nothing may
   push. The model, effort and spending cap per call are in
-  [`factory/models.json`](factory/models.json).
+  [`factory/models.json`](factory/models.json): Claude Haiku 5.5 for
+  `start`, `research` and `after-implement`, and Claude Opus 5.5 for the rest.
 
 The task rides in the payload:
 
@@ -99,14 +101,50 @@ Each run writes its inputs, trace and result under `runs/`. The `ENGINE` file
 pins the agent-neuron commit this repo was last proven against. `npm run pin`
 moves it.
 
+## The QA graph
+
+Apart from the factory, a second network checks the running app on a schedule
+and files what it finds ([`factory/qa.network.json`](factory/qa.network.json)):
+
+```
+tick ─▶ plan ══▶ check ══▶ file          (══▶: `each`, one signal per item)
+```
+
+- **`plan`** lists the pages to check: the sweep's own `pages`, or the app's
+  routes as Claude reads them. Each page goes on as a signal of its own.
+- **`check`** visits one page (`curl` and the source that renders it) and
+  answers its bugs, one signal each. A page that works is quiet. It checks
+  three pages at a time (`maxInflight`) and retries a failed check once.
+- **`file`** opens one GitHub issue per bug. The issue carries a fingerprint
+  of the page and the bug's cause in the source (`file:line`; its title when
+  no cause was found), and an open issue with the same fingerprint
+  is not filed again. Issues are filed one at a time, so two checks that find
+  the same bug file it once. Filing is opt-in (`QA_FILE_ISSUES=1` with
+  `--real`); otherwise the sweep prints what it would file.
+
+```sh
+npm run qa -- --url http://127.0.0.1:3000 --pages /,/broken      # stand-ins
+npm run qa -- --url http://127.0.0.1:3000 --repo ../some-app --real
+```
+
+### On a schedule
+
+A sweep is one command, so any scheduler can wake it. With cron, every
+weekday at 7:00, against an app already running on port 3000:
+
+```
+0 7 * * 1-5  cd ~/projects/agent-neuron-factory && QA_FILE_ISSUES=1 npm run qa -- --url http://127.0.0.1:3000 --repo ../some-app --real >> runs/qa.log 2>&1
+```
+
+On macOS a launchd agent does the same with `StartCalendarInterval`. Either
+way the PATH has to reach `node`, `neuron-engine`, `claude` and `gh`.
+
 ## Next
 
-1. **The QA graph.** A second file, `qa.network.json`, fed on a schedule:
-   `each` over the app's pages, a browser check per page, and an issue filed
-   for what it finds.
-2. **A task board.** `triage` opens and updates a GitHub issue per task.
-3. **Checking in a browser.** `verify` runs the tests and reads the diff. Clicking
-   through a running app needs a browser the headless call can drive.
+1. **A task board.** `triage` opens and updates a GitHub issue per task.
+2. **Checking in a browser.** `verify` and the QA `check` read pages with `curl`
+   and read the source. Clicking through a running app needs a browser the
+   headless call can drive.
 
 ## Found so far, for the engine
 
