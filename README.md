@@ -139,6 +139,27 @@ weekday at 7:00, against an app already running on port 3000:
 On macOS a launchd agent does the same with `StartCalendarInterval`. Either
 way the PATH has to reach `node`, `neuron-engine`, `claude` and `gh`.
 
+## Watch a run
+
+[agent-neuron-viz](https://github.com/overfocus/agent-neuron-viz) can follow
+the factory's runs as they happen. Every `npm run ask` and `npm run qa` writes
+its events to `stream.jsonl` in its run folder as they land, and names the run
+in `runs/current.json`, the manifest the viewer's attach mode reads. Start the
+viewer pointed at this checkout:
+
+```sh
+# in agent-neuron-viz
+AGENT_NEURON_DEMOS=../agent-neuron-factory NEURON_ENGINE=$(command -v neuron-engine) npm run dev
+# open http://localhost:5180/?attach, then run an ask or a sweep here
+```
+
+The page draws the network when a run starts and plays the events as they
+come. A checkpoint's human neuron breathes while it waits, and the panel links
+the desk, where you answer. When the run ends, the page replays the whole
+trace. The viewer's own Run button can't run the factory, because the engine's
+MCP tools refuse networks with a human neuron, so runs go through the command
+line and the viewer watches them.
+
 ## Next
 
 1. **A task board.** `triage` opens and updates a GitHub issue per task.

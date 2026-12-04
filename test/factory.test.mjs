@@ -2,7 +2,7 @@
 // stages, and a person on the desk played by the test. What is asserted is
 // the route each task took (the `route` its payload carries) and its outcome.
 import assert from 'node:assert/strict';
-import { mkdtempSync } from 'node:fs';
+import { mkdtempSync, readFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { test } from 'node:test';
@@ -97,4 +97,30 @@ test('a QA sweep checks every page and files one issue per bug, the same bug wit
   // A later sweep that finds the same bugs names them the same way, which is what keeps an open issue from being filed twice.
   assert.deepEqual(filed(two).map((f) => f.fingerprint), filed(one).map((f) => f.fingerprint));
   assert.equal(one.result.totals.errors, 0);
+});
+
+test('a run announced for the viewer writes its stream as it goes and names it in current.json', async () => {
+  const runs = dir();
+  const at = dir();
+  const seen = [];
+  const { code } = await runFactory([{ id: 'T-9', ask: 'Where is the session cookie set?' }], {
+    dir: at,
+    runs,
+    announce: 'T-9: where is the session cookie set',
+    onDesk: () => seen.push(JSON.parse(readFileSync(join(runs, 'current.json'), 'utf8'))),
+  });
+  assert.equal(code, 0);
+  const m = JSON.parse(readFileSync(join(runs, 'current.json'), 'utf8'));
+  assert.equal(m.network, FACTORY);
+  assert.equal(m.stream, join(at, 'stream.jsonl'));
+  assert.equal(m.trace, join(at, 'trace.json'));
+  assert.equal(m.ended, true);
+  assert.equal(m.code, 0);
+  // The desk is linked while the run goes: the owner's address, once the engine prints it.
+  assert.equal(seen[0]?.ended, false);
+  assert.match(m.people[0].url, /^http:\/\/127\.0\.0\.1:\d+/);
+  // The stream is the trace as JSON lines (SPEC 9.1): the research answer is in it.
+  const events = readFileSync(m.stream, 'utf8').trim().split('\n').map((l) => JSON.parse(l));
+  assert.ok(events.some((e) => e.type === 'answer' && e.from === 'research'));
+  assert.equal(events.at(-1).type, 'finished');
 });
