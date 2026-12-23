@@ -2,7 +2,13 @@
 // a prompt, a JSON schema the answer must fit, the tools it may use, and the
 // model, effort and spending cap. It runs in `cwd` and answers the schema's
 // object, plus the session it ran in (`_session`) and what it cost (`_cost`).
+// When the engine cancels the stage's call (serve.mjs), claude is stopped and
+// the call fails once it is gone.
 import { spawn } from 'node:child_process';
+import { stopping } from './serve.mjs';
+
+/** How long a stopped claude has to exit before it is killed. */
+const STOP_MS = 1500;
 
 export const live = () => process.env.FACTORY_AGENT === 'claude';
 
@@ -35,13 +41,29 @@ export function claude(name, { prompt, schema, tools, settings, cwd, resume }) {
     '--max-budget-usd', String(settings.maxBudgetUsd),
   ];
   if (resume) args.push('--resume', resume, '--fork-session');
+  const signal = stopping();
+  if (signal?.aborted) return Promise.reject(new Error(`${name}: stopped`));
   return new Promise((done, fail) => {
+    // Not detached: claude stays in the stage's process group, so whatever the
+    // engine kills with the stage, claude is killed with it.
     const child = spawn('claude', args, { cwd, stdio: ['ignore', 'pipe', 'pipe'] });
     let out = '';
     let err = '';
     child.stdout.on('data', (d) => (out += d));
     child.stderr.on('data', (d) => (err += d));
+    let kill;
+    const stop = () => {
+      child.kill('SIGTERM');
+      kill = setTimeout(() => child.kill('SIGKILL'), STOP_MS);
+    };
+    signal?.addEventListener('abort', stop, { once: true });
     child.on('error', fail);
+    // `exit`, not `close`: a grandchild may hold the pipes open after a stop.
+    child.on('exit', () => {
+      clearTimeout(kill);
+      signal?.removeEventListener('abort', stop);
+      if (signal?.aborted) fail(new Error(`${name}: stopped`));
+    });
     child.on('close', (code) => {
       let j;
       try {
