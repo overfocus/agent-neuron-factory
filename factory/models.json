@@ -4,6 +4,7 @@
     "start": { "model": "claude-haiku-5-5", "effort": "low", "maxBudgetUsd": 1, "stallMs": 180000 },
     "research": { "model": "claude-haiku-5-5", "effort": "low" },
     "after-implement": { "model": "claude-haiku-5-5", "effort": "low", "maxBudgetUsd": 1, "stallMs": 180000 },
+    "tests": { "maxBudgetUsd": 4 },
     "build": { "effort": "high", "maxBudgetUsd": 10 },
     "verify": { "maxBudgetUsd": 3 },
     "security": { "effort": "high", "maxBudgetUsd": 4 },

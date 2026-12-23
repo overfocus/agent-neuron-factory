@@ -1,0 +1,123 @@
+// The test lock. One step writes the tests, another writes the code, and the
+// one that writes the code may not touch what judges it. No model decides here:
+//
+//   problemWith()   why the tests a step just committed cannot be locked yet,
+//                   or null; they have to fail before the code is written
+//   lock()          what is locked: the commit, the files, the command
+//   broken()        what the builder changed that it may not
+//   run()           the locked command, run by the factory
+//
+// Locked are the files the tests step changed, every test the repository already
+// had, and the npm script the command goes through. Adding a test is allowed.
+import { spawn, spawnSync } from 'node:child_process';
+import { readFileSync } from 'node:fs';
+import { join } from 'node:path';
+import { stopping } from './serve.mjs';
+
+const RUN_MS = 5 * 60_000;
+const STOP_MS = 1500;
+const TAIL = 1500;
+const TEST_FILE = /(^|\/)(tests?|__tests__|__snapshots__|specs?|e2e)\/|[._-](test|spec)\.[^/]+$|(^|\/)test_[^/]+$/i;
+
+export function git(cwd, ...args) {
+  const r = spawnSync('git', ['-C', cwd, ...args], { encoding: 'utf8' });
+  if (r.status !== 0) throw new Error(`git ${args.join(' ')}: ${r.stderr.trim()}`);
+  return r.stdout.trim();
+}
+/** Paths, one per file whatever its name; a rename is a deletion and an addition. */
+const paths = (cwd, ...args) => git(cwd, ...args).split('\0').filter(Boolean);
+
+/** A command is an argv the write tools allow too: npm test, npm run <script>, node <file>. It never goes through a shell. */
+const allowed = ([bin, ...rest]) => (bin === 'npm' && (rest[0] === 'test' || (rest[0] === 'run' && rest.length > 1))) || (bin === 'node' && rest.length > 0);
+
+/** The npm script a command goes through, with its pre and post scripts, as text; '' for none. */
+function script(cwd, [bin, ...rest]) {
+  if (bin !== 'npm') return '';
+  const name = rest[0] === 'run' ? rest[1] : 'test';
+  const { scripts = {} } = JSON.parse(readFileSync(join(cwd, 'package.json'), 'utf8'));
+  return JSON.stringify([`pre${name}`, name, `post${name}`].map((s) => scripts[s] ?? null));
+}
+
+/** Runs a command in the worktree: { ok, why }, `why` with the end of what it printed. Stopped with the stage's call. */
+export function run(cwd, command, ms = RUN_MS) {
+  const signal = stopping();
+  return new Promise((done, fail) => {
+    // CI, so a test runner that would watch for changes runs once. And a `node --test` that finds
+    // NODE_TEST_CONTEXT takes itself for a nested one, runs nothing and passes.
+    const { NODE_TEST_CONTEXT, ...env } = process.env;
+    const child = spawn(command[0], command.slice(1), { cwd, env: { ...env, CI: '1' }, stdio: ['ignore', 'pipe', 'pipe'], detached: true });
+    let out = '';
+    let late = false;
+    let kill;
+    // Its own group, because npm does not hand a signal on to what it runs.
+    const group = (sig) => {
+      try {
+        process.kill(-child.pid, sig);
+      } catch {
+        // gone already
+      }
+    };
+    const stop = () => {
+      group('SIGTERM');
+      kill = setTimeout(() => group('SIGKILL'), STOP_MS);
+    };
+    const timer = setTimeout(() => ((late = true), stop()), ms);
+    const gone = () => group('SIGKILL');
+    process.once('exit', gone);
+    signal?.addEventListener('abort', stop, { once: true });
+    if (signal?.aborted) stop();
+    const over = () => {
+      clearTimeout(timer);
+      clearTimeout(kill);
+      process.off('exit', gone);
+      signal?.removeEventListener('abort', stop);
+    };
+    for (const s of [child.stdout, child.stderr]) s.setEncoding('utf8').on('data', (d) => (out = (out + d).slice(-TAIL)));
+    child.on('error', (e) => {
+      over();
+      done({ ok: false, late: true, why: `${command.join(' ')}: ${e.message}` });
+    });
+    child.on('exit', (code) => {
+      if (late || signal?.aborted) group('SIGKILL');
+    });
+    child.on('close', (code, sig) => {
+      over();
+      if (signal?.aborted) return fail(new Error('stopped'));
+      done({ ok: code === 0 && !late, late, why: `${command.join(' ')}: ${late ? `still running after ${ms / 1000} s` : `exit ${code ?? sig}`}\n${out.trim()}` });
+    });
+  });
+}
+
+/** What the tests step changed since `before`. */
+export const changedSince = (cwd, before) => paths(cwd, 'diff', '--name-only', '--no-renames', '-z', before, 'HEAD');
+
+/** Why the tests committed since `before` cannot be locked, or null. `said` is the step's { files, command }. */
+export async function problemWith(cwd, before, said) {
+  const dirty = git(cwd, 'status', '--porcelain');
+  if (dirty) return `These changes are not committed:\n${dirty}`;
+  const changed = changedSince(cwd, before);
+  if (!changed.length) return 'No test was committed.';
+  const extra = changed.filter((f) => !said.files.includes(f));
+  if (extra.length) return `You changed files that are not in \`files\`: ${extra.join(', ')}. Change tests and what only they use, nothing else, and list all of it.`;
+  if (!allowed(said.command)) return `\`command\` must be npm test, npm run <script> or node <file>, as a list of words. It was: ${JSON.stringify(said.command)}`;
+  const r = await run(cwd, said.command);
+  if (r.late) return `The command did not run to its end. ${r.why}`;
+  if (r.ok) return `The new tests pass before the code is written, so they prove nothing. ${r.why}`;
+  return null;
+}
+
+export const lock = (cwd, before, { command }) => ({ at: git(cwd, 'rev-parse', 'HEAD'), files: changedSince(cwd, before), command, script: script(cwd, command) });
+
+/** What the lock holds and the worktree no longer does; empty when it is kept. */
+export function broken(cwd, { at, files, command, script: was }) {
+  const there = new Set(paths(cwd, 'ls-tree', '-r', '--name-only', '-z', at));
+  // Against the worktree, so an edit that was not committed counts too.
+  const changed = paths(cwd, 'diff', '--name-only', '--no-renames', '-z', at).filter((f) => there.has(f) && (files.includes(f) || TEST_FILE.test(f)));
+  let now;
+  try {
+    now = script(cwd, command);
+  } catch {
+    now = null;
+  }
+  return now === was ? changed : [...changed, 'the npm script that runs the tests (package.json)'];
+}

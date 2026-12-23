@@ -10,9 +10,11 @@ import { existsSync, mkdirSync } from 'node:fs';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { judge, live } from './judge.mjs';
+import { broken, changedSince, git, lock, problemWith, run } from './lock.mjs';
 
 const WORK = resolve(dirname(fileURLToPath(import.meta.url)), '..', 'work');
 const MAX_BUILDS = 3;
+const MAX_TESTS = 2;
 
 /** The task as it leaves a stage: its route extended, the desk fields dropped. */
 function on(task, stage, add = {}) {
@@ -48,13 +50,7 @@ const GATES = {
 };
 const REVISE = { 'gate-triage': 'spec', 'gate-design': 'design', 'gate-spec': 'spec', 'gate-security': 'implement' };
 
-function git(cwd, ...args) {
-  const r = spawnSync('git', ['-C', cwd, ...args], { encoding: 'utf8' });
-  if (r.status !== 0) throw new Error(`git ${args.join(' ')}: ${r.stderr.trim()}`);
-  return r.stdout.trim();
-}
-
-/** The task's own worktree and branch, made on its first build (real stages only). */
+/** The task's own worktree and branch, made by the first stage that writes (real stages only). */
 function worktree(task) {
   const branch = `feat/factory-${task.id.toLowerCase().replace(/[^a-z0-9-]/g, '-')}`;
   if (!live()) return { branch };
@@ -64,6 +60,9 @@ function worktree(task) {
   git(task.repo, 'worktree', 'add', '-b', branch, dir);
   return { branch, worktree: dir };
 }
+
+/** A task that ends without a pull request, and why. */
+const stop = (t, why) => ({ ...t, stopped: true, why, log: [...t.log, `stopped: ${why}`] });
 
 const STAGES = {
   async start(input) {
@@ -102,19 +101,52 @@ const STAGES = {
     return checkpoint(t, 'spec', `Spec for ${task.id}`, [j.summary, j.spec, ...j.checks.map((c) => `check: ${c}`)], [['approve', 'Approve'], ['revise', 'Send it back'], ['stop', 'Stop']], 'approve');
   },
 
+  /** The tests, written before the code by a session of their own, seen to fail and locked (lock.mjs). */
+  async tests(task) {
+    // A rebuild is held to the tests of the first build.
+    if (task.tests || task.builds) return { payload: task };
+    if (task.risk === 'low') return { payload: { ...task, tests: { none: 'low risk' }, log: [...task.log, 'tests: none written, the change is low risk'] } };
+    let t = { ...task, ...worktree(task) };
+    if (!live()) {
+      const j = await judge('tests', t);
+      return { payload: on(t, 'tests', { tests: { files: j.files, command: j.command } }) };
+    }
+    const before = git(t.worktree, 'rev-parse', 'HEAD');
+    let problem = '';
+    for (let n = 1; n <= MAX_TESTS; n++) {
+      const j = await judge('tests', problem ? { ...t, testsProblem: problem } : t);
+      t = { ...t, ...spent(t, 'tests', j) };
+      if (!j.files.length && !git(t.worktree, 'status', '--porcelain') && !changedSince(t.worktree, before).length) {
+        return { payload: on(t, 'tests', { tests: { none: j.summary }, log: [...t.log, `tests: none written: ${j.summary}`] }) };
+      }
+      problem = await problemWith(t.worktree, before, j);
+      if (!problem) return { payload: on(t, 'tests', { tests: lock(t.worktree, before, j), log: [...t.log, `tests: ${j.summary}`] }) };
+    }
+    return { payload: stop(on(t, 'tests'), `the tests could not be locked: ${problem}`) };
+  },
+
   async build(task) {
-    const t = { ...task, ...worktree(task) };
-    const j = await judge('build', t);
-    return { payload: on(t, 'build', { ...spent(t, 'build', j), builds: (t.builds ?? 0) + 1, built: { summary: j.summary, files: j.files, tests: j.tests } }) };
+    if (task.stopped) return { payload: task };
+    const { verified, ...rest } = { ...task, ...worktree(task) };
+    const j = await judge('build', { ...rest, ...(verified?.passed === false && { verified }) });
+    const t = on(rest, 'build', { ...spent(rest, 'build', j), builds: (rest.builds ?? 0) + 1, built: { summary: j.summary, files: j.files, tests: j.tests } });
+    if (!t.tests?.at) return { payload: t };
+    const touched = broken(t.worktree, t.tests);
+    if (touched.length) return { payload: stop(t, `the builder changed locked tests: ${touched.join(', ')}`) };
+    const r = await run(t.worktree, t.tests.command);
+    return { payload: r.ok ? t : { ...t, verified: { passed: false, checks: [`the locked tests fail: ${r.why}`] } } };
   },
 
   async verify(task) {
+    // Stopped, or the locked tests already said no: no need to pay for a judgement.
+    if (task.stopped || task.verified) return { payload: task };
     const j = await judge('verify', task);
     return { payload: on(task, 'verify', { ...spent(task, 'verify', j), verified: { passed: j.passed, checks: j.checks } }) };
   },
 
   async 'after-implement'(task) {
     const t = on(task, 'after-implement');
+    if (task.stopped) return { payload: t, to: ['finish'] };
     if (task.verified && !task.verified.passed) {
       if (t.builds < MAX_BUILDS) return { payload: { ...t, log: [...t.log, 'verify failed: built again'] }, to: ['implement'] };
       return { payload: { ...t, stopped: true, log: [...t.log, `verify failed ${t.builds} times: stopped`] }, to: ['finish'] };
