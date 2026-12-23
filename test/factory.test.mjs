@@ -58,7 +58,7 @@ test('triage asks a person; a spec is sent back once, then approved and built', 
     'start', 'triage', 'gate-triage:spec',
     'spec', 'gate-spec:revise',
     'spec', 'gate-spec:approve',
-    'build', 'verify', 'after-implement', 'review', 'finish',
+    'tests', 'build', 'verify', 'after-implement', 'review', 'finish',
   ]);
   assert.equal(t.outcome, 'pull request opened from feat/factory-t-5');
 });

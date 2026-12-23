@@ -58,11 +58,17 @@ const STAGES = {
     stub: (t) => ({ summary: `spec for ${t.id}`, spec: t.ask, checks: [`${t.id} does what was asked`] }),
     tools: 'read',
   },
+  tests: {
+    schema: obj({ summary: str, files: strs, command: strs }),
+    stub: () => ({ summary: 'written (stand-in)', files: ['stand-in.test.mjs'], command: ['node', '--test'] }),
+    tools: 'write',
+    resume: ['tests'],
+  },
   build: {
     schema: obj({ summary: str, files: strs, tests: str }),
     stub: () => ({ summary: 'built', files: [], tests: 'none run (stand-in)' }),
     tools: 'write',
-    resume: true,
+    resume: ['build', 'spec'],
   },
   verify: {
     schema: obj({ passed: { type: 'boolean' }, checks: strs }),
@@ -115,8 +121,8 @@ function run(stage, task) {
   const cwd = task.worktree ?? task.repo;
   if (!cwd) throw new Error(`${stage}: the task names no repo (an ask for a real stage needs { repo })`);
   // Build carries the context of the stage before it (the spec, or its own last
-  // attempt); review and security start fresh on purpose: fresh eyes.
-  const id = STAGES[stage].resume ? (task.sessions?.build ?? task.sessions?.spec) : undefined;
+  // attempt), and tests only its own last attempt; review and security start fresh on purpose: fresh eyes.
+  const id = STAGES[stage].resume?.map((s) => task.sessions?.[s]).find(Boolean);
   const resume = id && { id, total: task.totals?.[id] ?? 0 };
   return claude(stage, { prompt: prompt(stage, task), schema: STAGES[stage].schema, tools: STAGES[stage].tools, settings: settings(stage), cwd, resume });
 }
