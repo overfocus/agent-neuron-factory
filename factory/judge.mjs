@@ -116,7 +116,8 @@ function run(stage, task) {
   if (!cwd) throw new Error(`${stage}: the task names no repo (an ask for a real stage needs { repo })`);
   // Build carries the context of the stage before it (the spec, or its own last
   // attempt); review and security start fresh on purpose: fresh eyes.
-  const resume = STAGES[stage].resume ? (task.sessions?.build ?? task.sessions?.spec) : undefined;
+  const id = STAGES[stage].resume ? (task.sessions?.build ?? task.sessions?.spec) : undefined;
+  const resume = id && { id, total: task.totals?.[id] ?? 0 };
   return claude(stage, { prompt: prompt(stage, task), schema: STAGES[stage].schema, tools: STAGES[stage].tools, settings: settings(stage), cwd, resume });
 }
 
