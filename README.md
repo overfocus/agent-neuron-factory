@@ -74,11 +74,15 @@ The task rides in the payload:
 ```
 
 - `route` is the path so far, so the result says how each task went.
-- `costUsd` adds up what the Claude Code calls cost.
+- `costUsd` adds up what the Claude Code calls cost. `totals` is what Claude Code
+  says each session cost, which counts the session it was forked from as well.
 - `sessions` holds each stage's Claude Code session. `build` resumes the
   spec's session (or its own last attempt) as a fork, so it starts with the
   plan already in context. `review` and `security` deliberately start fresh,
   so they read the change with fresh eyes.
+- A session's id is chosen before its first try. A call that stalls or dies is
+  tried once more in the same session, so it goes on from the work it did;
+  `retried` then says why. The spending cap holds for each try.
 
 The first `build` makes the task's own worktree and branch
 (`work/feat-factory-<id>`, branch `feat/factory-<id>`). `finish` stops at a

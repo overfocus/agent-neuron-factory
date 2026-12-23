@@ -26,7 +26,7 @@ ${script}
   chmodSync(bin, 0o755);
   process.env.PATH = `${dir}${delimiter}${PATH}`;
   const start = Date.now();
-  const out = await claude('research', { prompt: 'p', schema: {}, tools: 'read', cwd: dir, settings: { model: 'm', effort: 'low', maxBudgetUsd: 1, stallMs } }).then((value) => ({ value }), (error) => ({ error: error.message }));
+  const out = await claude('research', { prompt: 'p', schema: {}, tools: 'read', cwd: dir, settings: { model: 'm', effort: 'low', maxBudgetUsd: 1, stallMs, tries: 1 } }).then((value) => ({ value }), (error) => ({ error: error.message }));
   const pid = Number(readFileSync(join(dir, 'pid'), 'utf8'));
   let alive = true;
   try {
@@ -37,9 +37,9 @@ ${script}
   return { ...out, alive, ms: Date.now() - start, args: JSON.parse(readFileSync(join(dir, 'args'), 'utf8')) };
 }
 
-test('a silent claude is stopped, and the error names its session', async () => {
+test('a silent claude is stopped', async () => {
   const r = await call("say({ type: 'system', subtype: 'init', session_id: 's-1' }); setInterval(() => {}, 1000);", 1000);
-  assert.equal(r.error, 'research: stalled: no output for 1 s (session s-1)');
+  assert.equal(r.error, 'research: stalled: no output for 1 s');
   assert.equal(r.alive, false);
 });
 
@@ -51,7 +51,8 @@ test('a silent claude that ignores SIGTERM is killed', async () => {
 
 test('a claude that keeps writing outlives the limit many times over', async () => {
   const r = await call("let n = 0; const t = setInterval(() => { say({ type: 'stream_event' }); if (++n === 15) { clearInterval(t); say(RESULT); } }, 200);", 1000);
-  assert.deepEqual(r.value, { report: 'done', _session: 's-1', _cost: 0.5 });
+  assert.equal(r.value?.report, 'done', r.error);
+  assert.equal(r.value._cost, 0.5);
   assert.ok(r.ms > 2500, `${r.ms} ms`);
   for (const flag of ['stream-json', '--verbose', '--include-partial-messages']) assert.ok(r.args.includes(flag), flag);
 });

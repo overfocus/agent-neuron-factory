@@ -3,11 +3,23 @@
 // model, effort and spending cap. It runs in `cwd` and answers the schema's
 // object, plus the session it ran in (`_session`) and what it cost (`_cost`).
 // claude writes its events as they happen. One that writes nothing for `stallMs`
-// is stopped and the call fails, long before the neuron's timeout.
+// is stopped, long before the neuron's timeout.
+//
+// The session's id is chosen here, before the first try. So when claude stalls
+// or dies, the next try resumes that session and keeps the work done so far. An
+// answer that is an error (over its cap, an API failure) is not tried again:
+// claude has retried what can be retried, and a cap is a cap.
 // When the engine cancels the stage's call (serve.mjs), claude is stopped and
 // the call fails once it is gone.
 import { spawn } from 'node:child_process';
+import { randomUUID } from 'node:crypto';
+import { existsSync, readdirSync } from 'node:fs';
+import { homedir } from 'node:os';
+import { join } from 'node:path';
 import { stopping } from './serve.mjs';
+
+const TRIES = 2;
+const CONTINUE = 'An earlier try of this task was interrupted. This session holds what it did, so go on from there and do not redo finished work. The task again:\n\n';
 
 /** How long a stopped claude has to exit before it is killed. */
 const STOP_MS = 1500;
@@ -22,17 +34,50 @@ export const TOOLS = {
   issues: ['Read', 'Grep', 'Glob', 'Bash(git log:*)', 'Bash(ls:*)', 'Bash(gh issue list:*)', 'Bash(gh issue view:*)'],
 };
 
+/** Whether claude has a transcript of the session: `--session-id` refuses one that exists, `--resume` one that does not. */
+function started(id) {
+  const projects = join(process.env.CLAUDE_CONFIG_DIR || join(homedir(), '.claude'), 'projects');
+  return existsSync(projects) && readdirSync(projects).some((dir) => existsSync(join(projects, dir, `${id}.jsonl`)));
+}
+
 /**
+ * Answers the schema's object with `_session`, `_cost`, `_total` and, when a try
+ * was lost, `_retried`: why. claude reports a session's whole cost, with that of
+ * the session it was forked from and of a try it resumed: that is `_total`. `_cost`
+ * is this call's own part.
+ *
  * @param {string} name   the stage, for errors
  * @param {object} o
  * @param {string} o.prompt
  * @param {object} o.schema
  * @param {string} o.tools     a key of TOOLS
- * @param {{model: string, effort: string, maxBudgetUsd: number, stallMs: number}} o.settings
+ * @param {{model: string, effort: string, maxBudgetUsd: number, stallMs: number, tries?: number}} o.settings
  * @param {string} o.cwd
- * @param {string} [o.resume]  a session to resume, as a fork
+ * @param {{id: string, total: number}} [o.resume]  a session to resume, as a fork, and its `_total`
  */
-export function claude(name, { prompt, schema, tools, settings, cwd, resume }) {
+export async function claude(name, { prompt, schema, tools, settings, cwd, resume }) {
+  const id = randomUUID();
+  const lost = [];
+  for (;;) {
+    const again = lost.length > 0 && started(id);
+    const session = again ? ['--resume', id] : [...(resume ? ['--resume', resume.id, '--fork-session'] : []), '--session-id', id];
+    try {
+      const answer = await once(name, { prompt: again ? CONTINUE + prompt : prompt, schema, tools, settings, cwd, session });
+      return { ...answer, _cost: Math.max(0, answer._total - (resume?.total ?? 0)), _session: id, ...(lost.length && { _retried: lost.join('; ') }) };
+    } catch (e) {
+      // `lost`: it stalled or died on the way, with no answer.
+      if (!e.lost || lost.length + 1 >= (settings.tries ?? TRIES)) {
+        if (e.lost && started(id)) e.message += ` (session ${id})`;
+        throw e;
+      }
+      lost.push(e.message);
+      console.error(`${e.message}: trying again in session ${id}`);
+    }
+  }
+}
+
+/** One claude process, to its answer or its failure. */
+function once(name, { prompt, schema, tools, settings, cwd, session }) {
   const args = [
     '-p', prompt,
     '--model', settings.model, '--effort', settings.effort,
@@ -43,7 +88,7 @@ export function claude(name, { prompt, schema, tools, settings, cwd, resume }) {
     '--allowedTools', ...TOOLS[tools],
     '--max-budget-usd', String(settings.maxBudgetUsd),
   ];
-  if (resume) args.push('--resume', resume, '--fork-session');
+  args.push(...session);
   const signal = stopping();
   if (signal?.aborted) return Promise.reject(new Error(`${name}: stopped`));
   return new Promise((done, fail) => {
@@ -51,7 +96,7 @@ export function claude(name, { prompt, schema, tools, settings, cwd, resume }) {
     // engine kills with the stage, claude is killed with it.
     const child = spawn('claude', args, { cwd, stdio: ['ignore', 'pipe', 'pipe'] });
     let err = '';
-    let session = '';
+    let begun = false; // it wrote an event, so it got as far as a session
     let result; // the last `result` line: a late message can start another turn after one
     let why = ''; // why it was stopped
     let kill;
@@ -63,16 +108,17 @@ export function claude(name, { prompt, schema, tools, settings, cwd, resume }) {
     };
     const cancelled = () => stop('stopped');
     signal?.addEventListener('abort', cancelled, { once: true });
-    const quiet = setTimeout(() => stop(`stalled: no output for ${settings.stallMs / 1000} s${session && ` (session ${session})`}`), settings.stallMs);
+    const quiet = setTimeout(() => stop(`stalled: no output for ${settings.stallMs / 1000} s`), settings.stallMs);
     const over = () => {
       clearTimeout(kill);
       clearTimeout(quiet);
       signal?.removeEventListener('abort', cancelled);
     };
     const finish = (code) => {
-      if (!result) return fail(new Error(`${name}: ${why || `claude exited ${code} with no result: ${err.slice(0, 300)}`}`));
+      // One that never began (not signed in, a bad flag) would only fail the same way again.
+      if (!result) return fail(Object.assign(new Error(`${name}: ${why || `claude exited ${code} with no result: ${err.slice(0, 300)}`}`), { lost: begun || Boolean(why) }));
       if (result.is_error || !result.structured_output) return fail(new Error(`${name}: ${result.subtype ?? 'error'}: ${String(result.result ?? err).slice(0, 300)}`));
-      done({ ...result.structured_output, _session: result.session_id, _cost: result.total_cost_usd ?? 0 });
+      done({ ...result.structured_output, _total: result.total_cost_usd ?? 0 });
     };
     let rest = '';
     child.stdout.setEncoding('utf8').on('data', (d) => {
@@ -86,7 +132,7 @@ export function claude(name, { prompt, schema, tools, settings, cwd, resume }) {
         } catch {
           continue;
         }
-        session = m.session_id ?? session;
+        begun = true;
         if (m.type === 'result') result = m;
       }
     });

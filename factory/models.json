@@ -9,6 +9,6 @@
     "security": { "effort": "high", "maxBudgetUsd": 4 },
     "review": { "effort": "high", "maxBudgetUsd": 4 },
     "qa-plan": { "effort": "low", "maxBudgetUsd": 1, "stallMs": 180000 },
-    "qa-check": { "maxBudgetUsd": 2 }
+    "qa-check": { "maxBudgetUsd": 2, "tries": 1 }
   }
 }

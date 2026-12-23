@@ -106,10 +106,11 @@ async function judge(name, t) {
   if (!live()) return { j: j.stub(t), kept: {} };
   const cwd = j.cwd(t);
   if (!cwd) throw new Error(`${name}: the issue names no repo (a real run needs { repo })`);
-  const out = await claude(name, { prompt: prompt(name, t), schema: j.schema, tools: j.tools, settings: settings(name), cwd, resume: j.resume?.(t) });
-  const { _session, _cost, ...j2 } = out;
+  const id = j.resume?.(t);
+  const out = await claude(name, { prompt: prompt(name, t), schema: j.schema, tools: j.tools, settings: settings(name), cwd, resume: id && { id, total: t.totals?.[id] ?? 0 } });
+  const { _session, _cost, _total, _retried, ...j2 } = out;
   const costUsd = Math.round(((t.costUsd ?? 0) + _cost) * 1e4) / 1e4;
-  return { j: j2, kept: { sessions: { ...t.sessions, [name]: _session }, costUsd } };
+  return { j: j2, kept: { sessions: { ...t.sessions, [name]: _session }, totals: { ...t.totals, [_session]: _total }, costUsd, ...(_retried && { retried: { ...t.retried, [name]: _retried } }) } };
 }
 
 // -- Plumbing ------------------------------------------------------------------

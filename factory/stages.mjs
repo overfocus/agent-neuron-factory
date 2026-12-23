@@ -3,7 +3,7 @@
 // route. Every route is here, so the routes are the same whichever judged.
 //
 // The task rides in the payload from stage to stage:
-//   { id, ask, repo?, route: [stage, ...], log: [line, ...], sessions: {stage: id}, costUsd, ...what stages add }
+//   { id, ask, repo?, route: [stage, ...], log: [line, ...], sessions: {stage: id}, totals: {id: what claude says the session cost}, costUsd, ...what stages add }
 // `route` is the path so far, so the result says how the task went.
 import { spawnSync } from 'node:child_process';
 import { existsSync, mkdirSync } from 'node:fs';
@@ -20,10 +20,15 @@ function on(task, stage, add = {}) {
   return { ...rest, ...add, route: [...(task.route ?? []), stage] };
 }
 
-/** A judgement's session and cost, kept on the task. */
+/** A judgement's session and cost, and why a try was lost if one was, kept on the task. */
 function spent(task, stage, j) {
   if (!j._session) return {};
-  return { sessions: { ...task.sessions, [stage]: j._session }, costUsd: Math.round(((task.costUsd ?? 0) + j._cost) * 1e4) / 1e4 };
+  return {
+    sessions: { ...task.sessions, [stage]: j._session },
+    totals: { ...task.totals, [j._session]: j._total },
+    costUsd: Math.round(((task.costUsd ?? 0) + j._cost) * 1e4) / 1e4,
+    ...(j._retried && { retried: { ...task.retried, [stage]: j._retried } }),
+  };
 }
 
 /** A checkpoint: the task goes to the person and, held, to the gate that joins their choice. */
