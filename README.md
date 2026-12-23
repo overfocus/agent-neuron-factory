@@ -90,6 +90,10 @@ task's own worktree and branch (`work/feat-factory-<id>`, branch `feat/factory-<
 branch ready on this machine. With `FACTORY_OPEN_PR=1` it also pushes the
 branch and opens a draft pull request. Merging is never the factory's.
 
+Every verdict is about one commit, the payload's `commit`. A build that leaves anything
+uncommitted is built again, `verified.commit` and `reviewed` name what was checked, and
+`finish` stops if the branch has moved since. The pushed branch is exactly that commit.
+
 What the test lock does not do:
 
 - It sees that the new tests fail before the code, not that they fail for the right

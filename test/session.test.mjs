@@ -3,6 +3,7 @@
 // `--session-id` refuses a session that exists, `--resume` one that does not, and
 // the cost it reports is the whole session's, with the one it was forked from.
 import assert from 'node:assert/strict';
+import { execFileSync } from 'node:child_process';
 import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { delimiter, join } from 'node:path';
@@ -95,6 +96,7 @@ test('an answer that is an error, or a claude that never began, is not tried aga
 
 test('build forks the spec session under its own id, resumes its own when lost, and each stage counts only its own cost', async () => {
   plan('answer', 'die', 'answer', 'answer');
+  for (const args of [['init', '-q'], ['-c', 'user.name=Test', '-c', 'user.email=test@example.com', 'commit', '-q', '--allow-empty', '-m', 'start']]) execFileSync('git', ['-C', dir, ...args]);
   const task = { id: 'T-1', ask: 'a', repo: dir, worktree: dir, route: [], log: [], sessions: {}, costUsd: 0 };
   const spec = (await decide('spec', task)).payload;
   assert.equal(spec.costUsd, 1);

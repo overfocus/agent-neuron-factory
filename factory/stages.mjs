@@ -10,7 +10,7 @@ import { existsSync, mkdirSync } from 'node:fs';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { judge, live } from './judge.mjs';
-import { broken, changedSince, git, lock, problemWith, run } from './lock.mjs';
+import { broken, changedSince, edited, git, head, lock, problemWith, run, uncommitted, untracked } from './lock.mjs';
 
 const WORK = resolve(dirname(fileURLToPath(import.meta.url)), '..', 'work');
 const MAX_BUILDS = 3;
@@ -120,7 +120,7 @@ const STAGES = {
         return { payload: on(t, 'tests', { tests: { none: j.summary }, log: [...t.log, `tests: none written: ${j.summary}`] }) };
       }
       problem = await problemWith(t.worktree, before, j);
-      if (!problem) return { payload: on(t, 'tests', { tests: lock(t.worktree, before, j), log: [...t.log, `tests: ${j.summary}`] }) };
+      if (!problem) return { payload: on(t, 'tests', { tests: lock(t.worktree, before, j), leftovers: untracked(t.worktree), log: [...t.log, `tests: ${j.summary}`] }) };
     }
     return { payload: stop(on(t, 'tests'), `the tests could not be locked: ${problem}`) };
   },
@@ -128,20 +128,37 @@ const STAGES = {
   async build(task) {
     if (task.stopped) return { payload: task };
     const { verified, ...rest } = { ...task, ...worktree(task) };
+    const before = live() && head(rest.worktree);
     const j = await judge('build', { ...rest, ...(verified?.passed === false && { verified }) });
-    const t = on(rest, 'build', { ...spent(rest, 'build', j), builds: (rest.builds ?? 0) + 1, built: { summary: j.summary, files: j.files, tests: j.tests } });
-    if (!t.tests?.at) return { payload: t };
-    const touched = broken(t.worktree, t.tests);
+    const built = on(rest, 'build', { ...spent(rest, 'build', j), builds: (rest.builds ?? 0) + 1, built: { summary: j.summary, files: j.files, tests: j.tests } });
+    if (!live()) return { payload: built };
+    // From here on the task is about this commit: it is what the tests run on, verify and review read, and finish ships.
+    const t = { ...built, commit: head(built.worktree) };
+    const failed = (why) => ({ payload: { ...t, verified: { passed: false, checks: [why] } } });
+    const touched = t.tests?.at ? broken(t.worktree, t.tests) : [];
     if (touched.length) return { payload: stop(t, `the builder changed locked tests: ${touched.join(', ')}`) };
+    const loose = uncommitted(t.worktree, t.leftovers);
+    if (loose.length) return failed(`not committed: ${loose.join(', ')}. Commit it, delete it or have git ignore it`);
+    if (t.builds === 1 && t.commit === before) return failed('nothing was committed');
+    if (!t.tests?.at) return { payload: t };
     const r = await run(t.worktree, t.tests.command);
-    return { payload: r.ok ? t : { ...t, verified: { passed: false, checks: [`the locked tests fail: ${r.why}`] } } };
+    // What a test run leaves behind is not the next builder's doing.
+    t.leftovers = untracked(t.worktree);
+    return r.ok ? { payload: t } : failed(`the locked tests fail: ${r.why}`);
   },
 
   async verify(task) {
     // Stopped, or the locked tests already said no: no need to pay for a judgement.
     if (task.stopped || task.verified) return { payload: task };
     const j = await judge('verify', task);
-    return { payload: on(task, 'verify', { ...spent(task, 'verify', j), verified: { passed: j.passed, checks: j.checks } }) };
+    const t = on(task, 'verify', spent(task, 'verify', j));
+    if (!live()) return { payload: { ...t, verified: { passed: j.passed, checks: j.checks } } };
+    // Its tools can write. If it did, its verdict is about something else than the commit.
+    const moved = head(t.worktree) === t.commit ? edited(t.worktree) : ['the commit'];
+    const verified = moved.length
+      ? { passed: false, checks: [...j.checks, `verify changed ${moved.join(', ')}, so it did not check the commit`] }
+      : { passed: j.passed, checks: j.checks, commit: t.commit };
+    return { payload: { ...t, verified, leftovers: untracked(t.worktree) } };
   },
 
   async 'after-implement'(task) {
@@ -176,7 +193,7 @@ const STAGES = {
   async review(task) {
     const j = await judge('review', task);
     const reviews = (task.reviews ?? 0) + 1;
-    const t = on(task, 'review', { ...spent(task, 'review', j), reviews, findings: j.findings });
+    const t = on(task, 'review', { ...spent(task, 'review', j), reviews, findings: j.findings, ...(task.commit && { reviewed: task.commit }) });
     if (task.pr) return { payload: t, to: ['finish'] };
     if (j.verdict === 'fix' && (task.builds ?? 0) < MAX_BUILDS) {
       return { payload: { ...t, log: [...t.log, `review: ${j.findings.length} finding(s), sent back`] }, to: ['implement'] };
@@ -189,10 +206,13 @@ const STAGES = {
     if (task.pr) return { payload: { ...t, outcome: 'review written' } };
     if (task.stopped) return { payload: { ...t, outcome: 'stopped' } };
     if (!live()) return { payload: { ...t, outcome: `pull request opened from ${task.branch}` } };
+    // Only the commit that was checked is ready, and only that one is pushed.
+    const now = git(task.worktree, 'rev-parse', `refs/heads/${task.branch}`);
+    if (now !== task.commit) return { payload: { ...stop(t, `${task.branch} moved after it was checked: ${task.commit?.slice(0, 7)} -> ${now.slice(0, 7)}`), outcome: 'stopped' } };
     // The branch is ready. Pushing it and opening a draft pull request is opt-in;
     // merging is never the factory's.
     if (process.env.FACTORY_OPEN_PR !== '1') return { payload: { ...t, outcome: `branch ready, not pushed: ${task.branch}` } };
-    git(task.worktree, 'push', '-u', 'origin', task.branch);
+    git(task.worktree, 'push', 'origin', `${task.commit}:refs/heads/${task.branch}`);
     const r = spawnSync('gh', ['pr', 'create', '--draft', '--fill', '--head', task.branch], { cwd: task.worktree, encoding: 'utf8' });
     if (r.status !== 0) throw new Error(`gh pr create: ${r.stderr.trim()}`);
     return { payload: { ...t, outcome: `draft pull request: ${r.stdout.trim()}` } };

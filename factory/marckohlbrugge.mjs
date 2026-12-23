@@ -35,6 +35,7 @@ import { appendFileSync, existsSync, mkdirSync, readFileSync } from 'node:fs';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { claude, live } from './claude.mjs';
+import { head, uncommitted } from './lock.mjs';
 import { serve } from './serve.mjs';
 
 const HERE = dirname(fileURLToPath(import.meta.url));
@@ -166,6 +167,12 @@ const STAGES = {
     if (j.status === 'blocked') return blocked(done, 'blocked', 'the session is blocked on you', j.question);
     // Nothing changed (a follow-up check that found the logs clean): no pull request.
     if (!j.changed) return { payload: { ...done, outcome: t.followUp ? 'checked: nothing to fix' : 'nothing to change' }, to: [] };
+    if (live()) {
+      // What the session committed is what is reviewed, pushed and merged, so nothing may be left beside it.
+      const loose = uncommitted(t.worktree);
+      if (loose.length) return blocked(done, 'blocked', 'the session left work uncommitted', `Not committed: ${loose.join(', ')}. What should the session do with it?`);
+      done.commit = head(t.worktree);
+    }
     const to = ['pull-request'];
     if (j.correction) to.push('lessons');
     return { payload: { ...done, corrected: t.corrected || Boolean(j.correction), correction: j.correction }, to };
@@ -180,7 +187,7 @@ const STAGES = {
   async 'pull-request'(t) {
     let pr = t.pr ?? (live() ? null : 100 + t.id.length);
     if (live() && !pr && process.env.FACTORY_OPEN_PR === '1') {
-      run('git', ['push', '-u', 'origin', t.branch], t.worktree);
+      run('git', ['push', 'origin', `${t.commit}:refs/heads/${t.branch}`], t.worktree);
       pr = run('gh', ['pr', 'create', '--draft', '--fill', '--head', t.branch], t.worktree);
     }
     // Reviewed already, and you said yes: the findings stay as they were.
@@ -204,7 +211,8 @@ const STAGES = {
         return { payload: { ...t, deployed: false, outcome: `ready to merge, not merged: ${why}` }, to: ['bridge'] };
       }
       run('gh', ['pr', 'ready', t.pr], t.worktree);
-      run('gh', ['pr', 'merge', t.pr, '--merge'], t.worktree);
+      // GitHub refuses if the pull request is at any other commit than the reviewed one.
+      run('gh', ['pr', 'merge', t.pr, '--merge', '--match-head-commit', t.commit], t.worktree);
     }
     const to = ['bridge'];
     if (!t.followUp) to.push('check-issue');
