@@ -33,9 +33,9 @@
 import { spawnSync } from 'node:child_process';
 import { appendFileSync, existsSync, mkdirSync, readFileSync } from 'node:fs';
 import { dirname, join, resolve } from 'node:path';
-import readline from 'node:readline';
 import { fileURLToPath } from 'node:url';
 import { claude, live } from './claude.mjs';
+import { serve } from './serve.mjs';
 
 const HERE = dirname(fileURLToPath(import.meta.url));
 const WORK = resolve(HERE, '..', 'work');
@@ -246,17 +246,4 @@ function decide(name, payload, inputs) {
 }
 
 const stage = process.argv[2];
-const send = (m) => process.stdout.write(`${JSON.stringify(m)}\n`);
-
-readline.createInterface({ input: process.stdin }).on('line', (line) => {
-  if (!line.trim()) return;
-  const m = JSON.parse(line);
-  if (m.type === 'hello') return send({ v: 1, type: 'ready', maxInflight: 8 });
-  if (m.type === 'ping') return send({ type: 'pong', n: m.n });
-  if (m.type === 'cancel') return send({ type: 'quiet', re: m.re });
-  if (m.type !== 'signal') return;
-  Promise.resolve()
-    .then(() => decide(stage, m.payload, m.inputs))
-    .then((out) => send({ type: 'answer', re: m.re, payload: out.payload, ...(out.to && { to: out.to }) }))
-    .catch((e) => send({ type: 'error', re: m.re, message: String(e?.message ?? e) }));
-}).on('close', () => process.exit(0));
+serve((payload, inputs) => decide(stage, payload, inputs));
