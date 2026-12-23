@@ -60,7 +60,9 @@ whoever judged. The judgement comes from one of two places:
   a JSON schema for its answer. Read-only stages get `Read`, `Grep` and
   read-only `git`; `build` may edit, run the tests and commit; nothing may
   push. The model, effort and spending cap per call are in
-  [`factory/models.json`](factory/models.json): Claude Haiku 5.5 for
+  [`factory/models.json`](factory/models.json), with `stallMs`, how long a call
+  may write nothing before it is stopped: 11 minutes, because one shell command may run
+  silently for 10, and 3 for the short read-only stages. Models: Claude Haiku 5.5 for
   `start`, `research` and `after-implement`, and Claude Opus 5.5 for the rest.
 
 The task rides in the payload:
