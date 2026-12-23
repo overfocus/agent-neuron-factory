@@ -48,6 +48,7 @@ fs.writeSync(1, JSON.stringify({ type: 'result', subtype: 'success', is_error: f
   return {
     repo,
     id,
+    head: (p) => git(p.worktree, 'rev-parse', 'HEAD'),
     calls: (stage) => readFileSync(join(at, 'calls'), 'utf8').trim().split('\n').map((l) => JSON.parse(l)).filter((c) => c.stage === stage),
     /** The implement stage, step by step, and what after-implement does with it. */
     async implement(task = {}) {
@@ -118,6 +119,62 @@ test('a build whose locked tests fail is built again, whatever the builder says,
   await w.implement({ ...second.payload, findings: ['name it better'] });
   assert.match(w.calls('build')[2].prompt, /name it better/);
   assert.doesNotMatch(w.calls('build')[2].prompt, /"verified"/);
+});
+
+test('a build that leaves its fix uncommitted is built again: the tests would pass, the branch would not', async (t) => {
+  const w = world(t, { ...base, build: [{ ...build(RIGHT), sh: RIGHT }, build('true')] });
+  const first = await w.implement();
+  assert.deepEqual(first.to, ['implement']);
+  assert.match(first.payload.verified.checks[0], /not committed: math\.mjs/);
+  const { payload, to } = await w.implement(first.payload);
+  assert.deepEqual(to, ['finish']);
+  assert.equal(payload.commit, w.head(payload));
+  assert.equal(payload.verified.commit, payload.commit);
+});
+
+test('a file left untracked counts as uncommitted, what the test run itself leaves does not', async (t) => {
+  const w = world(t, { ...base, build: [{ ...build(RIGHT), sh: `${commit(RIGHT)} && touch forgotten.mjs` }] });
+  assert.match((await w.implement()).payload.verified.checks[0], /not committed: forgotten\.mjs/);
+  // The locked command writes a file each time it runs; a rebuild is not blamed for it.
+  const v = world(t, { ...base, tests: [{ ...tests, sh: commit(`${TEST} && echo "require('fs').writeFileSync('report.txt', '')" > test/report.test.cjs`), files: [...tests.files, 'test/report.test.cjs'] }], build: [build(WRONG), { ...build(''), sh: 'sed -i.bak "s/a \\* 3/a * 2/" math.mjs && rm math.mjs.bak && git commit -qam fix' }] });
+  const first = await v.implement();
+  assert.match(first.payload.verified.checks[0], /locked tests fail/);
+  assert.deepEqual((await v.implement(first.payload)).to, ['finish']);
+});
+
+test('a first build that commits nothing is not a build', async (t) => {
+  const w = world(t, { ...base, tests: [{ summary: 'only wording', files: [], command: [] }], build: [{ ...build(''), sh: 'true' }] });
+  assert.match((await w.implement()).payload.verified.checks[0], /nothing was committed/i);
+});
+
+test('a verify that changes the code did not check the commit', async (t) => {
+  const w = world(t, { ...base, verify: [{ ...verify[0], sh: 'echo "" >> math.mjs' }] });
+  const { payload, to } = await w.implement();
+  assert.deepEqual(to, ['implement']);
+  assert.match(payload.verified.checks.at(-1), /verify changed math\.mjs/);
+});
+
+test('finish refuses a branch that moved after it was checked', async (t) => {
+  const w = world(t, base);
+  const { payload } = await w.implement();
+  assert.match((await decide('finish', payload)).payload.outcome, /^branch ready/);
+  execFileSync('git', ['-C', payload.worktree, 'commit', '-q', '--allow-empty', '-m', 'late']);
+  const { payload: late } = await decide('finish', payload);
+  assert.equal(late.outcome, 'stopped');
+  assert.match(late.why, /moved after it was checked/);
+});
+
+test('with FACTORY_OPEN_PR=1 exactly the checked commit is pushed', async (t) => {
+  const w = world(t, base);
+  const origin = mkdtempSync(join(tmpdir(), 'factory-origin-'));
+  execFileSync('git', ['init', '-q', '--bare', origin]);
+  execFileSync('git', ['-C', w.repo, 'remote', 'add', 'origin', origin]);
+  writeFileSync(join(process.env.CLAUDE_CONFIG_DIR, 'gh'), '#!/bin/sh\necho https://example.com/pr/1\n', { mode: 0o755 });
+  process.env.FACTORY_OPEN_PR = '1';
+  t.after(() => delete process.env.FACTORY_OPEN_PR);
+  const { payload } = await w.implement();
+  assert.equal((await decide('finish', payload)).payload.outcome, 'draft pull request: https://example.com/pr/1');
+  assert.equal(execFileSync('git', ['-C', origin, 'rev-parse', payload.branch], { encoding: 'utf8' }).trim(), payload.commit);
 });
 
 test('tests that pass before the code are sent back once with the reason, then the task stops', async (t) => {

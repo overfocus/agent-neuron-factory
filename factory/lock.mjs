@@ -27,6 +27,15 @@ export function git(cwd, ...args) {
 /** Paths, one per file whatever its name; a rename is a deletion and an addition. */
 const paths = (cwd, ...args) => git(cwd, ...args).split('\0').filter(Boolean);
 
+/** The commit a worktree is at. */
+export const head = (cwd) => git(cwd, 'rev-parse', 'HEAD');
+/** Tracked files that differ from the commit. */
+export const edited = (cwd) => paths(cwd, 'diff', '--name-only', '--no-renames', '-z', 'HEAD');
+/** Files git does not know and does not ignore. */
+export const untracked = (cwd) => paths(cwd, 'ls-files', '--others', '--exclude-standard', '-z');
+/** What is in the worktree and not in its commit: what is checked here would not be what is shipped. */
+export const uncommitted = (cwd, known = []) => [...edited(cwd), ...untracked(cwd).filter((f) => !known.includes(f))];
+
 /** A command is an argv the write tools allow too: npm test, npm run <script>, node <file>. It never goes through a shell. */
 const allowed = ([bin, ...rest]) => (bin === 'npm' && (rest[0] === 'test' || (rest[0] === 'run' && rest.length > 1))) || (bin === 'node' && rest.length > 0);
 
