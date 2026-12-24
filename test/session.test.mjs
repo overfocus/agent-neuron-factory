@@ -24,6 +24,7 @@ beforeEach(() => {
   mkdirSync(join(dir, 'projects', 'p'), { recursive: true });
   const bin = join(dir, 'claude');
   writeFileSync(bin, `#!${process.execPath}
+if (process.env.WARM_UP) process.exit(0);
 const fs = require('node:fs');
 const D = ${JSON.stringify(dir)};
 const args = process.argv.slice(2);
@@ -50,6 +51,9 @@ else if (act === 'stall') setInterval(() => {}, 1000);
 else say({ ...result, structured_output: { report: 'done', summary: 's', spec: 'x', checks: [], files: [], tests: 't' } });
 `);
   chmodSync(bin, 0o755);
+  // macOS checks a new program at its first start, which can take longer than the
+  // limits here on a busy machine: so it starts once, for nothing, before the clock runs.
+  execFileSync(bin, { env: { ...process.env, WARM_UP: '1' } });
   Object.assign(process.env, { PATH: `${dir}${delimiter}${PATH}`, CLAUDE_CONFIG_DIR: dir, FACTORY_AGENT: 'claude' });
 });
 

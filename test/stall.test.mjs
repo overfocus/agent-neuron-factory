@@ -1,6 +1,7 @@
 // A Claude Code call that goes silent is stopped; one that keeps writing is not,
 // however long it takes. A made-up `claude` on the PATH stands in for the real one.
 import assert from 'node:assert/strict';
+import { execFileSync } from 'node:child_process';
 import { chmodSync, existsSync, mkdtempSync, readFileSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { delimiter, join } from 'node:path';
@@ -16,6 +17,7 @@ async function call(script, stallMs) {
   const dir = mkdtempSync(join(tmpdir(), 'factory-stall-'));
   const bin = join(dir, 'claude');
   writeFileSync(bin, `#!${process.execPath}
+if (process.env.WARM_UP) process.exit(0);
 const fs = require('node:fs');
 fs.writeFileSync(${JSON.stringify(join(dir, 'pid'))}, String(process.pid));
 fs.writeFileSync(${JSON.stringify(join(dir, 'args'))}, JSON.stringify(process.argv));
@@ -24,6 +26,9 @@ const RESULT = ${JSON.stringify(RESULT)};
 ${script}
 `);
   chmodSync(bin, 0o755);
+  // macOS checks a new program at its first start, which can take longer than the
+  // limits here on a busy machine: so it starts once, for nothing, before the clock runs.
+  execFileSync(bin, { env: { ...process.env, WARM_UP: '1' } });
   process.env.PATH = `${dir}${delimiter}${PATH}`;
   const start = Date.now();
   const out = await claude('research', { prompt: 'p', schema: {}, tools: 'read', cwd: dir, settings: { model: 'm', effort: 'low', maxBudgetUsd: 1, stallMs, tries: 1 } }).then((value) => ({ value }), (error) => ({ error: error.message }));
