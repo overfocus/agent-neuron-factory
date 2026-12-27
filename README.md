@@ -135,16 +135,17 @@ Put the label `factory` on an issue or a pull request and the next look starts a
 run for it: an issue goes in at `start` like any ask, a pull request gets a
 review. Each is started once.
 
-- **The label is the permission.** An issue's text goes to an agent that writes
-  code, and on a public repository anyone can write an issue. Only people with triage rights can label
-  one. If its title or text changed after the label was set, it isn't started: read it, then set the label
-  again. A pull request's own text and code are read by the review, whose tools only read.
+- **The label is the permission, and it has to be yours.** An issue's text goes to an agent
+  that writes code, and on a public repository anyone can write an issue. Only a label set by the account
+  `gh` is signed in as counts: not a teammate's, a bot's, or one an issue template sets. If an issue's title or
+  text changed after the label was set, it isn't started: read it, then set the label again. A pull request always goes
+  to `review`, which has no tools for editing.
 - **Limits.** At most `--at-once` runs work at a time (2) and `--per-day` start in 24
   hours (10). What is over waits on GitHub. A run that waits for a person takes no
   place, so an answer can bring the number working above the limit for a while.
 - **Each run is a process of its own**, so the timer can be stopped and started
   without losing a run or a question. To stop a run, `kill` the process the list
-  names. Its log is `log.txt` in its folder.
+  names: its engine and stages stop with it. Its log is `log.txt` in its folder.
 - **Nothing is tried again by itself.** A run that failed or was cut off is listed under
   "Look at these", with a button to start it again, on a branch of its own.
 - **The list** shows the runs started by hand too. An answer goes to the desk of the

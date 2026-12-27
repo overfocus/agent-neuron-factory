@@ -168,9 +168,9 @@ if (cmd === 'pin') {
 } else if (cmd === 'job') {
   // One run the timer started, in a process of its own: it outlives the timer. Its folder holds job.json.
   const dir = resolve(rest[0]);
-  const { id, ask, repo, title, real } = readJson(`${dir}/job.json`);
+  const { id, ask, repo, pr, title, real } = readJson(`${dir}/job.json`);
   writeJson(`${dir}/run.json`, { ...readJson(`${dir}/run.json`), pid: process.pid });
-  const { code } = await runFactory([{ id, ask, repo }], { dir, real, announce: title, onLog: (line) => console.error(line) });
+  const { code } = await runFactory([{ id, ask, repo, ...(pr && { pr }) }], { dir, real, announce: title, signals: true, onLog: (line) => console.error(line) });
   process.exit(code ?? 1);
 } else {
   console.error('usage: node bin/factory.mjs ask "<the ask>" [--repo <path> --real] | qa --url <url> [--repo <path> --real] | marc "<the issue>" [--from you] [--repo <path> --real] | watch --repo <path> [--real] | decisions [--list] | pin');

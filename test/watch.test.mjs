@@ -9,22 +9,26 @@ import { delimiter, join } from 'node:path';
 import { after, test } from 'node:test';
 import { setTimeout as sleep } from 'node:timers/promises';
 import { decisions, decisionsPage, printDecisions } from '../lib/decisions.mjs';
-import { runFactory } from '../lib/engine.mjs';
+import { runFactory, runQa, tasks } from '../lib/engine.mjs';
 import { alive, listRuns, readJson, writeJson } from '../lib/runs.mjs';
 import { watch } from '../lib/watch.mjs';
 
 const LABELLED = '2026-01-02T00:00:00Z';
 const PATH = process.env.PATH;
 const all = [];
-after(() => {
+after(async () => {
   process.env.PATH = PATH;
-  // Runs left waiting for a person: each is a process group of its own.
-  for (const runs of all) for (const r of listRuns(runs)) if (r.status === 'working' && r.pid !== process.pid) process.kill(-r.pid, 'SIGKILL');
+  // Runs left waiting for a person are stopped, each once it has said which process it is.
+  const working = () => all.flatMap(listRuns).filter((r) => r.status === 'working');
+  await until('no run left', () => {
+    for (const r of working()) if (r.engine) process.kill(r.pid, 'SIGTERM');
+    return !working().length;
+  });
 });
 
-const issue = (number, title, { edited = null, renamed } = {}) => ({
+const issue = (number, title, { edited = null, renamed, by = 'you' } = {}) => ({
   number, title, body: 'Made-up text.', lastEditedAt: edited,
-  timelineItems: { nodes: [{ __typename: 'LabeledEvent', createdAt: LABELLED, label: { name: 'factory' } }, ...(renamed ? [{ __typename: 'RenamedTitleEvent', createdAt: renamed }] : [])] },
+  timelineItems: { nodes: [{ __typename: 'LabeledEvent', createdAt: LABELLED, actor: { login: by }, label: { name: 'factory' } }, ...(renamed ? [{ __typename: 'RenamedTitleEvent', createdAt: renamed }] : [])] },
 });
 
 /** A repository called `shop`, a runs folder, and what GitHub says about it. */
@@ -39,14 +43,19 @@ function setup() {
 const { existsSync, readFileSync } = require('node:fs');
 if (process.argv[2] === 'repo') console.log(JSON.stringify({ nameWithOwner: 'example/shop' }));
 else if (!existsSync(${JSON.stringify(says)})) { console.error('no network'); process.exit(1); }
-else console.log(readFileSync(${JSON.stringify(says)}, 'utf8'));
+else {
+  const all = JSON.parse(readFileSync(${JSON.stringify(says)}, 'utf8'))[process.argv.join(' ').includes('pullRequests(') ? 'prs' : 'issues'];
+  // One item a page, so every test also turns pages.
+  const at = Number((process.argv.find((a) => a.startsWith('after=')) ?? 'after=0').slice(6));
+  console.log(JSON.stringify({ data: { viewer: { login: 'you' }, repository: { found: { pageInfo: { hasNextPage: at + 1 < all.length, endCursor: String(at + 1) }, nodes: all.slice(at, at + 1) } } } }));
+}
 `);
   chmodSync(join(home, 'gh'), 0o755);
   process.env.PATH = `${home}${delimiter}${PATH}`;
   const lines = [];
   return {
     runs, lines, repo,
-    github: (issues, prs = []) => writeFileSync(says, JSON.stringify({ data: { repository: { issues: { nodes: issues }, pullRequests: { nodes: prs } } } })),
+    github: (issues, prs = []) => writeFileSync(says, JSON.stringify({ issues, prs })),
     look: (opts) => watch({ repos: [repo], once: true, runs, say: (l) => lines.push(l), ...opts }),
   };
 }
@@ -62,22 +71,25 @@ const by = (runs, id) => listRuns(runs).find((r) => r.id === id);
 
 test('a labelled issue and pull request are each started once, and their endings are listed', async () => {
   const s = setup();
-  s.github([issue(1, 'Fix the typo in the footer copy')], [{ number: 7, title: 'Add a page' }]);
+  s.github([issue(1, 'Fix the typo in the footer copy')], [issue(7, 'Mock up a page?')]);
   await s.look();
   await until('both done', () => ['shop-i1', 'shop-p7'].every((id) => by(s.runs, id)?.status === 'done'));
   await s.look();
   assert.equal(listRuns(s.runs).length, 2);
   assert.match(by(s.runs, 'shop-i1').outcome, /feat\/factory-shop-i1/);
+  // To review, whatever its title says.
   assert.equal(by(s.runs, 'shop-p7').outcome, 'review written');
+  assert.deepEqual(tasks(readJson(join(by(s.runs, 'shop-p7').dir, 'result.json')))['shop-p7'].route, ['start', 'review', 'finish']);
   assert.equal(statSync(join(by(s.runs, 'shop-i1').dir, 'run.json')).mode & 0o077, 0);
 });
 
-test('an issue edited or renamed after it was labelled is not started', async () => {
+test('an issue edited or renamed after it was labelled, or labelled by someone else, is not started', async () => {
   const s = setup();
-  s.github([issue(1, 'Fix a typo', { edited: '2026-01-03T00:00:00Z' }), issue(2, 'Fix a typo', { renamed: '2026-01-03T00:00:00Z' }), issue(3, 'Fix a typo', { edited: '2026-01-01T00:00:00Z' })]);
+  s.github([issue(1, 'Fix a typo', { edited: '2026-01-03T00:00:00Z' }), issue(2, 'Fix a typo', { renamed: '2026-01-03T00:00:00Z' }), issue(3, 'Fix a typo', { edited: '2026-01-01T00:00:00Z' }), issue(4, 'Fix a typo', { by: 'a-bot' })], [issue(5, 'A page', { by: 'its-author' })]);
   await s.look();
   assert.deepEqual(listRuns(s.runs).map((r) => r.id), ['shop-i3']);
   assert.equal(s.lines.filter((l) => l.includes('edited after it was labelled')).length, 2);
+  assert.equal(s.lines.filter((l) => l.includes('was not labelled by you')).length, 2);
 });
 
 test('the limits hold; a run that waits for a person outlives the timer and takes no place', async () => {
@@ -115,6 +127,40 @@ test('two timers are refused; a lock left by a dead one is not in the way', asyn
   await until('the other is gone', () => !alive(other.pid));
   await s.look();
   assert.ok(!existsSync(join(s.runs, 'watch', 'lock')));
+});
+
+test('one repository in two folders is refused, and so is a damaged record of what was taken', async () => {
+  const s = setup();
+  s.github([issue(1, 'Fix a typo')]);
+  mkdirSync(join(s.repo, '..', 'shop2', '.git'), { recursive: true });
+  await assert.rejects(s.look({ repos: [s.repo, join(s.repo, '..', 'shop2')] }), /there twice/);
+  await s.look();
+  writeFileSync(join(s.runs, 'watch', 'stand-in', 'taken.json'), '{');
+  await assert.rejects(s.look(), /can't be read/);
+  assert.equal(listRuns(s.runs).length, 1);
+});
+
+test('a kill of the listed process stops its engine too; an engine that lost its process still counts', async () => {
+  const s = setup();
+  s.github([issue(1, 'Make onboarding better'), issue(2, 'Make search better')]);
+  await s.look();
+  await until('two questions', async () => (await decisions(s.runs)).decisions.length === 2);
+  const [one, two] = ['shop-i1', 'shop-i2'].map((id) => by(s.runs, id));
+  process.kill(one.pid);
+  await until('stopped', () => by(s.runs, 'shop-i1').status === 'failed');
+  assert.ok(!alive(one.engine));
+  process.kill(two.pid, 'SIGKILL');
+  await until('the process is gone', () => !alive(two.pid));
+  // Its question is still on the list, and can still be answered.
+  const left = (await decisions(s.runs)).decisions;
+  assert.deepEqual(left.map((d) => d.id), ['shop-i2']);
+  assert.equal(by(s.runs, 'shop-i2').pid, two.engine);
+});
+
+test('a sweep that finds nothing is done, not failed', async () => {
+  const s = setup();
+  await runQa([{ id: 'Q-1', url: 'http://127.0.0.1:1', pages: ['/'] }], { dir: join(s.runs, 'sweep') });
+  assert.equal(by(s.runs, 'Q-1').status, 'done');
 });
 
 /** One request to the page, with headers a browser would not let a page set. */
