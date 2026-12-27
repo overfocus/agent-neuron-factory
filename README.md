@@ -121,6 +121,43 @@ Each run writes its inputs, trace and result under `runs/`. The `ENGINE` file
 pins the agent-neuron commit this repo was last proven against. `npm run pin`
 moves it.
 
+## The timer and the decision list
+
+`npm run ask` waits to be told. The timer finds the work itself, and the decision
+list puts every question that is yours on one page:
+
+```sh
+npm run watch -- --repo ../some-app --real     # looks every minute, and opens the decision list
+npm run decisions                              # the list alone; -- --list prints it
+```
+
+Put the label `factory` on an issue or a pull request and the next look starts a
+run for it: an issue goes in at `start` like any ask, a pull request gets a
+review. Each is started once.
+
+- **The label is the permission.** An issue's text goes to an agent that writes
+  code, and on a public repository anyone can write an issue. Only people with triage rights can label
+  one. If its title or text changed after the label was set, it isn't started: read it, then set the label
+  again. A pull request's own text and code are read by the review, whose tools only read.
+- **Limits.** At most `--at-once` runs work at a time (2) and `--per-day` start in 24
+  hours (10). What is over waits on GitHub. A run that waits for a person takes no
+  place, so an answer can bring the number working above the limit for a while.
+- **Each run is a process of its own**, so the timer can be stopped and started
+  without losing a run or a question. To stop a run, `kill` the process the list
+  names. Its log is `log.txt` in its folder.
+- **Nothing is tried again by itself.** A run that failed or was cut off is listed under
+  "Look at these", with a button to start it again, on a branch of its own.
+- **The list** shows the runs started by hand too. An answer goes to the desk of the
+  run that asked, which checks and records it. The page is on 127.0.0.1 only,
+  behind a key in `runs/.decisions-token`, so its address can be bookmarked.
+- **Without `--real`** the runs are stand-ins. What they did is kept apart, so the first
+  real timer starts those issues again.
+- **`FACTORY_OPEN_PR=1`** works as it does for `ask`. Without it a finished change is a branch on this machine.
+
+A question nobody answers within a day ends its run. A computer that sleeps runs
+nothing: on a Mac, `caffeinate -i npm run watch -- ...` keeps it awake while the lid is
+open. `--once` looks one time and exits, for cron or launchd.
+
 ## The QA graph
 
 Apart from the factory, a second network checks the running app on a schedule

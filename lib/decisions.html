@@ -1,0 +1,118 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Decisions</title>
+<style nonce="{{nonce}}">
+  :root { color-scheme: light dark; --bg: light-dark(#f6f7f5, #0d100e); --card: light-dark(#fff, #161b18); --ink: light-dark(#17201a, #e8efe9); --soft: light-dark(#586459, #9aa89d); --line: light-dark(#d5dbd5, #2c352f); --go: light-dark(#17702f, #59e07c); --warn: light-dark(#9a5200, #f5b14c); }
+  * { box-sizing: border-box; }
+  body { margin: 0 auto; max-width: 46rem; padding: 1.5rem 1rem 4rem; background: var(--bg); color: var(--ink); font: 1rem/1.5 system-ui, sans-serif; }
+  h1 { margin: 0; font-size: 1.5rem; }
+  h2 { margin: 2rem 0 0.5rem; font-size: 1rem; }
+  h3 { margin: 0.1rem 0 0.5rem; font-size: 1.1rem; }
+  p { margin: 0.25rem 0; }
+  .soft { color: var(--soft); font-size: 0.875rem; }
+  .card { margin: 0.75rem 0; padding: 1rem; border: 1px solid var(--line); border-radius: 0.6rem; background: var(--card); overflow-wrap: anywhere; }
+  .card.ask { border-left: 4px solid var(--go); }
+  .card.look { border-left: 4px solid var(--warn); }
+  .text { white-space: pre-wrap; }
+  ul { margin: 0.5rem 0; padding-left: 1.2rem; }
+  .row { display: flex; flex-wrap: wrap; gap: 0.5rem; margin-top: 0.75rem; }
+  button { min-height: 2.75rem; padding: 0 1rem; border: 1px solid var(--line); border-radius: 0.5rem; background: transparent; color: inherit; font: inherit; cursor: pointer; }
+  button:hover { border-color: var(--go); }
+  button.best { border-color: var(--go); color: var(--go); font-weight: 600; }
+  button:disabled { opacity: 0.5; cursor: default; }
+  textarea { width: 100%; min-height: 4.5rem; padding: 0.5rem; border: 1px solid var(--line); border-radius: 0.5rem; background: var(--bg); color: inherit; font: inherit; }
+  summary { min-height: 2rem; cursor: pointer; }
+  .error { color: var(--warn); }
+</style>
+<h1 id="head" aria-live="polite">Decisions</h1>
+<p id="trouble" class="error" role="alert"></p>
+<main id="list"></main>
+<script nonce="{{nonce}}">
+  'use strict';
+  const token = new URLSearchParams(location.search).get('token') ?? '';
+  const el = (tag, props = {}, ...kids) => { const n = Object.assign(document.createElement(tag), props); n.append(...kids.filter(Boolean)); return n; };
+  const ago = (t) => { const m = Math.max(0, Math.round((Date.now() - t) / 60000)); return m < 1 ? 'just now' : m < 60 ? `${m} min ago` : m < 1440 ? `${Math.floor(m / 60)} h ago` : `${Math.floor(m / 1440)} d ago`; };
+  const trouble = document.getElementById('trouble');
+
+  async function call(path, body) {
+    const r = await fetch(path, { method: body ? 'POST' : 'GET', headers: { 'x-token': token, ...(body && { 'content-type': 'application/json' }) }, body: body && JSON.stringify(body) });
+    const json = await r.json();
+    if (!r.ok) throw new Error(json.error ?? r.status);
+    return json;
+  }
+  async function send(card, path, body) {
+    const buttons = card.querySelectorAll('button');
+    buttons.forEach((b) => (b.disabled = true));
+    trouble.textContent = '';
+    try { await call(path, body); } catch (e) { trouble.textContent = e.message; buttons.forEach((b) => (b.disabled = false)); }
+    refresh();
+  }
+  const button = (label, press, best) => el('button', { type: 'button', textContent: label, className: best ? 'best' : '', onclick: press });
+  /** What a card is about, and how long ago: `time` keeps counting while the card stays. */
+  const about = (r, since, more = '') => {
+    const time = el('span', { textContent: ago(since) });
+    time.dataset.since = since;
+    return el('p', { className: 'soft' }, `${r.title}${r.real ? '' : ' (stand-in)'} · `, time, more);
+  };
+
+  function ask(d) {
+    const card = el('section', { className: 'card ask' });
+    const answer = (body) => send(card, '/answer', { run: d.run, item: d.item, ...body });
+    const words = el('textarea');
+    words.setAttribute('aria-label', 'Your reply');
+    card.append(
+      about(d, d.since), el('h3', { textContent: d.question }),
+      ...d.notes.map((n) => el('p', { className: 'text', textContent: n })),
+      el('div', { className: 'row' }, ...(d.options.length
+        ? d.options.map((o) => button(o.id === d.proposal ? `${o.label} (suggested)` : o.label, () => answer({ kind: 'choose', option: o.id }), o.id === d.proposal))
+        : [button('Yes', () => answer({ kind: 'approve' }), true), button('No', () => answer({ kind: 'no' }))])),
+      el('details', {}, el('summary', { textContent: 'Say it in your own words' }), words, el('div', { className: 'row' }, button('Send', () => words.value.trim() && answer({ kind: 'edit', text: words.value })))),
+    );
+    return card;
+  }
+  function ended(r) {
+    const card = el('section', { className: r.status === 'done' ? 'card' : 'card look' });
+    card.append(
+      about(r, r.started, r.costUsd ? ` · $${r.costUsd.toFixed(2)}` : ''), el('p', { textContent: r.outcome }),
+      r.detail.length && el('details', {}, el('summary', { textContent: 'Read it' }), ...r.detail.map((t) => el('p', { className: 'text', textContent: t }))) || '',
+      el('div', { className: 'row' }, r.status !== 'done' && r.again && button('Start again', () => send(card, '/again', { run: r.run }), true), button('Clear', () => send(card, '/clear', { run: r.run }))),
+    );
+    return card;
+  }
+  const working = (r) => el('section', { className: 'card' }, about(r, r.started, ` · process ${r.pid}`));
+
+  // A card stays the same element while it is listed, so a reply being typed is never lost.
+  const cards = new Map();
+  const list = document.getElementById('list');
+  const sections = [['decisions', 'Waiting for you', ask], ['look', 'Look at these', ended], ['working', 'Working', working], ['done', 'Done', ended]].map(([key, name, make]) => {
+    const box = el('div'), part = el('section', { hidden: true }, el('h2', { textContent: name }), box);
+    list.append(part);
+    return { key, make, box, part };
+  });
+  function show(state) {
+    const seen = new Set();
+    for (const { key, make, box, part } of sections) {
+      part.hidden = !state[key].length;
+      state[key].forEach((r, i) => {
+        const id = [key, r.run, r.item, r.status].join('|');
+        seen.add(id);
+        if (!cards.has(id)) cards.set(id, make(r));
+        if (box.children[i] !== cards.get(id)) box.insertBefore(cards.get(id), box.children[i] ?? null);
+      });
+    }
+    for (const [id, card] of cards) if (!seen.has(id)) { card.remove(); cards.delete(id); }
+    for (const time of list.querySelectorAll('[data-since]')) time.textContent = ago(Number(time.dataset.since));
+    const n = state.decisions.length;
+    const head = n ? `${n} waiting for you` : 'Nothing is waiting for you';
+    document.title = n ? `(${n}) Decisions` : 'Decisions';
+    if (document.getElementById('head').textContent !== head) document.getElementById('head').textContent = head;
+  }
+  let lost = false;
+  async function refresh() {
+    try { show(await call('/state')); if (lost) trouble.textContent = ''; lost = false; } catch (e) { lost = true; trouble.textContent = e instanceof TypeError ? 'The decision list is not running: start npm run decisions.' : e.message; }
+  }
+  (async function loop() { await refresh(); setTimeout(loop, 2000); })();
+</script>
+</html>
