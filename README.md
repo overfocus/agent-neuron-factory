@@ -59,7 +59,8 @@ whoever judged. The judgement comes from one of two places:
   one `claude -p` call. It gets the stage's prompt
   ([`factory/prompts/`](factory/prompts)), the tools that stage may use, and
   a JSON schema for its answer. Read-only stages get `Read`, `Grep` and
-  read-only `git`; `tests` and `build` may edit, run the tests and commit; nothing may
+  read-only `git`, and every shell command they run is checked first
+  ([`factory/read-only.mjs`](factory/read-only.mjs)); `tests` and `build` may edit, run the tests and commit; nothing may
   push. The model, effort and spending cap per call are in
   [`factory/models.json`](factory/models.json), with `stallMs`, how long a call
   may write nothing before it is stopped: 11 minutes, because one shell command may run
