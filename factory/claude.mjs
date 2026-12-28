@@ -16,6 +16,7 @@ import { randomUUID } from 'node:crypto';
 import { existsSync, readdirSync } from 'node:fs';
 import { homedir } from 'node:os';
 import { join } from 'node:path';
+import { fileURLToPath } from 'node:url';
 import { stopping } from './serve.mjs';
 
 const TRIES = 2;
@@ -33,6 +34,27 @@ export const TOOLS = {
   write: ['Read', 'Grep', 'Glob', 'Edit', 'Write', 'Bash(git diff:*)', 'Bash(git status:*)', 'Bash(git add:*)', 'Bash(git commit:*)', 'Bash(npm test:*)', 'Bash(npm run:*)', 'Bash(npm install:*)', 'Bash(node:*)', 'Bash(ls:*)', 'Bash(mkdir:*)'],
   issues: ['Read', 'Grep', 'Glob', 'Bash(git log:*)', 'Bash(ls:*)', 'Bash(gh issue list:*)', 'Bash(gh issue view:*)'],
 };
+
+/** The sets that only read. A review of somebody else's pull request runs on one of these. */
+const READ_ONLY = ['read', 'issues'];
+const GUARD = fileURLToPath(new URL('./read-only.mjs', import.meta.url));
+const quote = (s) => `'${s.replaceAll("'", `'\\''`)}'`;
+
+/**
+ * What holds a read-only stage to reading, whatever the repository's or the
+ * user's own settings allow: no other built-in tool, no MCP server, and every
+ * shell command checked by read-only.mjs first.
+ */
+export function readOnly(tools) {
+  if (!READ_ONLY.includes(tools)) return [];
+  const starts = TOOLS[tools].flatMap((t) => t.match(/^Bash\((.+):\*\)$/)?.[1] ?? []);
+  const command = [process.execPath, GUARD, JSON.stringify(starts)].map(quote).join(' ');
+  return [
+    '--tools', 'Read,Grep,Glob,Bash',
+    '--strict-mcp-config',
+    '--settings', JSON.stringify({ hooks: { PreToolUse: [{ matcher: 'Bash', hooks: [{ type: 'command', command, onFailure: 'block' }] }] } }),
+  ];
+}
 
 /** Whether claude has a transcript of the session: `--session-id` refuses one that exists, `--resume` one that does not. */
 function started(id) {
@@ -86,6 +108,7 @@ function once(name, { prompt, schema, tools, settings, cwd, session }) {
     '--json-schema', JSON.stringify(schema),
     '--permission-mode', 'dontAsk',
     '--allowedTools', ...TOOLS[tools],
+    ...readOnly(tools),
     '--max-budget-usd', String(settings.maxBudgetUsd),
   ];
   args.push(...session);

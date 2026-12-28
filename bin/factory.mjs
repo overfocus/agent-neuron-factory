@@ -19,11 +19,21 @@
 //     you; default you). With --real its stages are Claude Code calls and its
 //     session works on a branch in work/. FACTORY_OPEN_PR=1 lets it push and
 //     open a draft PR; FACTORY_SHIP=1 lets it merge (a production deploy).
+// npm run watch -- --repo <path> [--repo <path>] [--real] [--label factory] [--every 60] [--at-once 2] [--per-day 10] [--port 4790] [--once]
+//     the timer: looks at GitHub every minute and starts a run for each open issue
+//     and pull request that carries the label. Also opens the decision list.
+//     --once looks one time and exits, for cron or launchd.
+// npm run decisions -- [--port 4790] [--list]
+//     the decision list: every question that waits for you, from every run, on
+//     one page. --list prints it instead.
 // npm run pin
 //     writes the engine's commit to ENGINE
 import { existsSync } from 'node:fs';
 import { join, resolve } from 'node:path';
+import { decisionsPage, printDecisions } from '../lib/decisions.mjs';
 import { pin, ROOT, runFactory, runMarc, runQa, tasks, warnOnMismatch } from '../lib/engine.mjs';
+import { readJson, writeJson } from '../lib/runs.mjs';
+import { watch } from '../lib/watch.mjs';
 
 const [cmd, ...rest] = process.argv.slice(2);
 const flag = (name) => {
@@ -110,7 +120,59 @@ if (cmd === 'pin') {
   console.log(JSON.stringify({ issue: id, answers: out, failures: (result?.traces ?? []).flatMap((t) => t.failures) }, null, 2));
   console.error(`trace and result: ${dir}`);
   process.exit(code ?? 1);
+} else if (cmd === 'watch') {
+  const has = (name) => rest.includes(name) && !!rest.splice(rest.indexOf(name), 1);
+  const number = (name, or, least) => {
+    const n = Number(flag(name) ?? or);
+    if (Number.isInteger(n) && n >= least) return n;
+    console.error(`${name} needs a whole number, ${least} or more`);
+    process.exit(2);
+  };
+  const real = has('--real');
+  const once = has('--once');
+  const label = flag('--label') ?? 'factory';
+  const every = number('--every', 60, 10);
+  const atOnce = number('--at-once', 2, 1);
+  const perDay = number('--per-day', 10, 1);
+  const port = number('--port', 4790, 0);
+  const repos = [];
+  for (let r; (r = flag('--repo')); ) repos.push(resolve(r));
+  if (!repos.length || rest.length) {
+    console.error(`${rest.length ? `not understood: ${rest.join(' ')}\n` : ''}usage: npm run watch -- --repo <path> [--repo <path>] [--real] [--label factory] [--every 60] [--at-once 2] [--per-day 10] [--port 4790] [--once]`);
+    process.exit(2);
+  }
+  warnOnMismatch();
+  try {
+    if (!once) {
+      await decisionsPage({ port }).then(
+        ({ url }) => console.error(`decisions: ${url}`),
+        (e) => console.error(`no decision list from here: ${e.message}`),
+      );
+    }
+    await watch({ repos, label, every, atOnce, perDay, real, once });
+  } catch (e) {
+    console.error(e.message);
+    process.exit(1);
+  }
+  process.exit(0);
+} else if (cmd === 'decisions') {
+  if (rest.includes('--list')) {
+    await printDecisions();
+  } else {
+    const { url } = await decisionsPage({ port: Number(flag('--port') ?? 4790) }).catch((e) => {
+      console.error(e.message);
+      process.exit(1);
+    });
+    console.error(`decisions: ${url}`);
+  }
+} else if (cmd === 'job') {
+  // One run the timer started, in a process of its own: it outlives the timer. Its folder holds job.json.
+  const dir = resolve(rest[0]);
+  const { id, ask, repo, pr, title, real } = readJson(`${dir}/job.json`);
+  writeJson(`${dir}/run.json`, { ...readJson(`${dir}/run.json`), pid: process.pid });
+  const { code } = await runFactory([{ id, ask, repo, ...(pr && { pr }) }], { dir, real, announce: title, signals: true, onLog: (line) => console.error(line) });
+  process.exit(code ?? 1);
 } else {
-  console.error('usage: node bin/factory.mjs ask "<the ask>" [--repo <path> --real] | qa --url <url> [--repo <path> --real] | marc "<the issue>" [--from you] [--repo <path> --real] | pin');
+  console.error('usage: node bin/factory.mjs ask "<the ask>" [--repo <path> --real] | qa --url <url> [--repo <path> --real] | marc "<the issue>" [--from you] [--repo <path> --real] | watch --repo <path> [--real] | decisions [--list] | pin');
   process.exit(2);
 }

@@ -67,6 +67,8 @@ const stop = (t, why) => ({ ...t, stopped: true, why, log: [...t.log, `stopped: 
 const STAGES = {
   async start(input) {
     const task = on({ route: [], log: [], sessions: {}, ...input }, 'start');
+    // The timer names the pull request itself: no model reads its author's words to choose the stage.
+    if (task.pr) return { payload: { ...task, risk: 'normal', log: [...task.log, `start: a review of pull request ${task.pr}`] }, to: ['review'] };
     const j = await judge('start', task);
     const t = { ...task, ...spent(task, 'start', j), risk: j.risk, log: [...task.log, `start: ${j.why}`] };
     if (j.next === 'review') return { payload: { ...t, pr: j.pr || true }, to: ['review'] };

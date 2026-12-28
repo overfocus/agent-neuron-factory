@@ -13,6 +13,8 @@
     "ask": "node bin/factory.mjs ask",
     "qa": "node bin/factory.mjs qa",
     "marc": "node bin/factory.mjs marc",
+    "watch": "node bin/factory.mjs watch",
+    "decisions": "node bin/factory.mjs decisions",
     "pin": "node bin/factory.mjs pin"
   }
 }

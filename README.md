@@ -59,7 +59,8 @@ whoever judged. The judgement comes from one of two places:
   one `claude -p` call. It gets the stage's prompt
   ([`factory/prompts/`](factory/prompts)), the tools that stage may use, and
   a JSON schema for its answer. Read-only stages get `Read`, `Grep` and
-  read-only `git`; `tests` and `build` may edit, run the tests and commit; nothing may
+  read-only `git`, and every shell command they run is checked first
+  ([`factory/read-only.mjs`](factory/read-only.mjs)); `tests` and `build` may edit, run the tests and commit; nothing may
   push. The model, effort and spending cap per call are in
   [`factory/models.json`](factory/models.json), with `stallMs`, how long a call
   may write nothing before it is stopped: 11 minutes, because one shell command may run
@@ -120,6 +121,44 @@ npm run ask -- "Fix the typo in the README" --repo ../some-checkout --real
 Each run writes its inputs, trace and result under `runs/`. The `ENGINE` file
 pins the agent-neuron commit this repo was last proven against. `npm run pin`
 moves it.
+
+## The timer and the decision list
+
+`npm run ask` waits to be told. The timer finds the work itself, and the decision
+list puts every question that is yours on one page:
+
+```sh
+npm run watch -- --repo ../some-app --real     # looks every minute, and opens the decision list
+npm run decisions                              # the list alone; -- --list prints it
+```
+
+Put the label `factory` on an issue or a pull request and the next look starts a
+run for it: an issue goes in at `start` like any ask, a pull request gets a
+review. Each is started once.
+
+- **The label is the permission, and it has to be yours.** An issue's text goes to an agent
+  that writes code, and on a public repository anyone can write an issue. Only a label set by the account
+  `gh` is signed in as counts: not a teammate's, a bot's, or one an issue template sets. If an issue's title or
+  text changed after the label was set, it isn't started: read it, then set the label again. A pull request always goes
+  to `review`, which has no tools for editing.
+- **Limits.** At most `--at-once` runs work at a time (2) and `--per-day` start in 24
+  hours (10). What is over waits on GitHub. A run that waits for a person takes no
+  place, so an answer can bring the number working above the limit for a while.
+- **Each run is a process of its own**, so the timer can be stopped and started
+  without losing a run or a question. To stop a run, `kill` the process the list
+  names: its engine and stages stop with it. Its log is `log.txt` in its folder.
+- **Nothing is tried again by itself.** A run that failed or was cut off is listed under
+  "Look at these", with a button to start it again, on a branch of its own.
+- **The list** shows the runs started by hand too. An answer goes to the desk of the
+  run that asked, which checks and records it. The page is on 127.0.0.1 only,
+  behind a key in `runs/.decisions-token`, so its address can be bookmarked.
+- **Without `--real`** the runs are stand-ins. What they did is kept apart, so the first
+  real timer starts those issues again.
+- **`FACTORY_OPEN_PR=1`** works as it does for `ask`. Without it a finished change is a branch on this machine.
+
+A question nobody answers within a day ends its run. A computer that sleeps runs
+nothing: on a Mac, `caffeinate -i npm run watch -- ...` keeps it awake while the lid is
+open. `--once` looks one time and exits, for cron or launchd.
 
 ## The QA graph
 

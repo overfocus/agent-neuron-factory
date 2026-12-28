@@ -11,5 +11,7 @@ the layout and how the pipeline maps onto the engine.
   After it merges, reinstall the binary, run `npm run check`, then `npm run pin`.
 - Use made-up data in asks, tests and examples: no real names, emails, paths
   or customers.
+- The timer (`lib/watch.mjs`) starts only what a person labelled, and nothing twice by itself. A run writes its own
+  `run.json`; the decision list (`lib/decisions.mjs`) only reads those and passes answers to the run's desk.
 - Never merge to `main` from a run of the factory: `finish` stops at the pull
   request.
