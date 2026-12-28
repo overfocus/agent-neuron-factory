@@ -15,6 +15,7 @@ import { broken, changedSince, edited, git, head, install, lock, problemWith, ru
 const WORK = resolve(dirname(fileURLToPath(import.meta.url)), '..', 'work');
 const MAX_BUILDS = 3;
 const MAX_TESTS = 2;
+const MAX_WAYS = 4;
 
 /** The task as it leaves a stage: its route extended, the desk fields dropped. */
 function on(task, stage, add = {}) {
@@ -39,6 +40,15 @@ function checkpoint(task, name, title, notes, options, recommended) {
     payload: { ...task, title, notes, options: options.map(([id, label]) => ({ id, label, text: id })), proposal: recommended },
     to: [`ask-${name}`, `gate-${name}`],
   };
+}
+
+/** The ways a judgement names, fit for buttons: each with a short label of its own, four at most. */
+function waysIn(list) {
+  const seen = new Set();
+  return list
+    .map((w) => ({ label: w.label.trim().replace(/\s+/g, ' ').slice(0, 60), what: w.what.trim() }))
+    .filter((w) => w.label && !seen.has(w.label.toLowerCase()) && seen.add(w.label.toLowerCase()))
+    .slice(0, MAX_WAYS);
 }
 
 /** Where each gate sends a choice; a choice it does not know (an edited reply) is a revise, with the text kept in the log. */
@@ -87,13 +97,18 @@ const STAGES = {
 
   async triage(task) {
     const j = await judge('triage', task);
-    const t = on(task, 'triage', { ...spent(task, 'triage', j), log: [...task.log, `triage: ${j.summary}`] });
-    return checkpoint(t, 'triage', `What should happen to ${task.id}?`, [j.summary, ...j.questions, `Recommended: ${j.recommend}`], [
+    // Several ways to build it: a button each, so that a press says which. A plain "Build it" would leave it to the builder.
+    const found = waysIn(j.ways);
+    const ways = found.length > 1 ? found : [];
+    const t = on(task, 'triage', { ...spent(task, 'triage', j), ...(ways.length && { ways }), log: [...task.log, `triage: ${j.summary}`] });
+    const said = ways.length && j.recommend === 'implement' ? ways[0].label : j.recommend;
+    return checkpoint(t, 'triage', `What should happen to ${task.id}?`, [j.summary, ...j.questions, ...ways.map((w) => `${w.label}: ${w.what}`), `Recommended: ${said}`], [
+      ...ways.map((w, i) => [`way-${i + 1}`, `Build it: ${w.label}`]),
       ['spec', 'Write a spec first'],
       ['design', 'Mock it up'],
-      ['implement', 'Build it'],
+      ...(ways.length ? [] : [['implement', 'Build it']]),
       ['stop', 'Stop'],
-    ], j.recommend);
+    ], ways.length && j.recommend === 'implement' ? 'way-1' : j.recommend);
   },
 
   async design(task) {
@@ -209,6 +224,8 @@ const STAGES = {
     if (j.verdict === 'fix' && (task.builds ?? 0) < MAX_BUILDS) {
       return { payload: { ...t, log: [...t.log, `review: ${j.findings.length} finding(s), sent back`] }, to: ['implement'] };
     }
+    // No build is left to answer it: the branch is handed over as one the review objects to, not as ready.
+    if (j.verdict === 'fix') return { payload: { ...t, unresolved: true, log: [...t.log, `review: ${j.findings.length} finding(s) left after ${t.builds} builds: not built again`] }, to: ['finish'] };
     return { payload: t, to: ['finish'] };
   },
 
@@ -216,10 +233,12 @@ const STAGES = {
     const t = on(task, 'finish');
     if (task.pr) return { payload: { ...t, outcome: 'review written' } };
     if (task.stopped) return { payload: { ...t, outcome: 'stopped' } };
-    if (!live()) return { payload: { ...t, outcome: `pull request opened from ${task.branch}` } };
+    const objects = { payload: { ...t, outcome: `not ready: the review still objects to ${task.branch}, not pushed` } };
+    if (!live()) return task.unresolved ? objects : { payload: { ...t, outcome: `pull request opened from ${task.branch}` } };
     // Only the commit that was checked is ready, and only that one is pushed.
     const now = git(task.worktree, 'rev-parse', `refs/heads/${task.branch}`);
     if (now !== task.commit) return { payload: { ...stop(t, `${task.branch} moved after it was checked: ${task.commit?.slice(0, 7)} -> ${now.slice(0, 7)}`), outcome: 'stopped' } };
+    if (task.unresolved) return objects;
     // The branch is ready. Pushing it and opening a draft pull request is opt-in;
     // merging is never the factory's.
     if (process.env.FACTORY_OPEN_PR !== '1') return { payload: { ...t, outcome: `branch ready, not pushed: ${task.branch}` } };
@@ -235,10 +254,17 @@ function gate(name, inputs) {
   const said = inputs.find((v) => typeof v === 'string');
   if (!task || said === undefined) throw new Error(`${name} needs the task and a person's choice, got ${JSON.stringify(inputs).slice(0, 200)}`);
   const choice = said.trim();
+  const way = name === 'gate-triage' && task.ways?.[Number(/^way-(\d+)$/.exec(choice)?.[1]) - 1];
+  if (way) {
+    const { ways, ...rest } = task;
+    return { payload: on(rest, `${name}:${choice}`, { way, log: [...task.log, `${name}: a person chose: ${way.label}`] }), to: ['implement'] };
+  }
   const known = GATES[name][choice];
   const out = on(task, `${name}:${known ? choice : 'revise'}`, known ? {} : { log: [...task.log, `${name}: a person wrote: ${choice}`] });
   return { payload: known === 'finish' ? { ...out, stopped: true } : out, to: [known ?? REVISE[name]] };
 }
+
+export { waysIn };
 
 export async function decide(stage, payload, inputs) {
   if (stage in GATES) return gate(stage, inputs ?? [payload]);

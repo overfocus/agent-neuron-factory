@@ -72,8 +72,8 @@
     );
     return card;
   }
-  function ended(r) {
-    const card = el('section', { className: r.status === 'done' ? 'card' : 'card look' });
+  function ended(r, key) {
+    const card = el('section', { className: key === 'look' ? 'card look' : 'card' });
     card.append(
       about(r, r.started, r.costUsd ? ` · $${r.costUsd.toFixed(2)}` : ''), el('p', { textContent: r.outcome }),
       r.detail.length && el('details', {}, el('summary', { textContent: 'Read it' }), ...r.detail.map((t) => el('p', { className: 'text', textContent: t }))) || '',
@@ -98,7 +98,7 @@
       state[key].forEach((r, i) => {
         const id = [key, r.run, r.item, r.status].join('|');
         seen.add(id);
-        if (!cards.has(id)) cards.set(id, make(r));
+        if (!cards.has(id)) cards.set(id, make(r, key));
         if (box.children[i] !== cards.get(id)) box.insertBefore(cards.get(id), box.children[i] ?? null);
       });
     }

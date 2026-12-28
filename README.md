@@ -34,16 +34,16 @@ finish: opens the pull request and stops; merging stays a person's call
 | A stage | A `serve` neuron: `node stage.mjs <stage>` |
 | "The agent declares its transition" | The stage's reply names `to` (SPEC 3.2). The engine refuses a `to` that is not one of the stage's links, so a stage can only hand on along a transition the file declares |
 | `start` routes the ask | `start` names one of `research`, `triage`, `design`, `spec`, `implement`, `review` |
-| A human checkpoint | The stage sends the task to a `human` neuron (`ask-<stage>`) and to a gate (`gate-<stage>`, `threshold: 2`). The gate joins the held task with the person's choice and routes it. `within` is a day, because a person may take one (decision 0024) |
+| A human checkpoint | The stage sends the task to a `human` neuron (`ask-<stage>`) and to a gate (`gate-<stage>`, `threshold: 2`). The gate joins the held task with the person's choice and routes it. `within` is a day, because a person may take one (decision 0024). When `triage` finds several ways to build the change, each gets a button, and the one pressed rides on as `way` |
 | A light model in a separate read-only worker for research | `research` runs with read-only tools at low effort, in a Claude Code call of its own. A leaf: its report is the run's result |
 | Subagents inside a stage | `implement` is a composed neuron ([`implement.network.json`](factory/implement.network.json)): tests, build, then verify end to end. Whatever swarm builds the change stays sealed inside it |
 | Skip review when the change is obvious | `after-implement` reads the diff and may send it straight to `finish`; the task's `log` says why. Review is the default, and a rebuild after a review or a security finding is always reviewed |
 | A security pass on sensitive surfaces | `after-implement` sends a diff that touches auth, sessions, secrets, permissions or payments to `security`, which can escalate to a person with proposed changes |
 | The builder cannot weaken what judges it | `tests` writes the tests first, in a session of its own. The factory runs them, sees them fail and locks them, with every test the repository had. `build` ends the task if it changes one. After each build the factory runs them again ([`factory/lock.mjs`](factory/lock.mjs)) |
-| The agent verifies its own build | `verify` runs the repository's tests and checks the spec's acceptance checks; a failed verify builds again, at most three times. A task's worktree gets its npm dependencies before any stage starts; when they can't be installed, or a check can't run because of the setup and not the change, the task stops and says why |
+| The agent verifies its own build | `verify` runs the repository's tests and checks the spec's acceptance checks; a failed verify builds again, at most three times (a security fix a person accepts may add one more). A task's worktree gets its npm dependencies before anything is written in it; when they can't be installed, or a check can't run because of the setup and not the change, the task stops and says why |
 | A QA agent graph on a cron | [`factory/qa.network.json`](factory/qa.network.json): plan the pages, check each, file an issue per bug (below) |
 | Token cost against quality | `budget` and `cost`: every trace has a pool of calls, and the trace records what each stage spent |
-| Loops (review sends work back) | Cycles, bounded by `maxHops` |
+| Loops (review sends work back) | Cycles, bounded by `maxHops`. A review that still objects after the third build ends as `not ready`: the branch stays on this machine, no pull request is opened, and the decision list puts it under "Look at these" with the findings |
 | Writing code is a side effect | `implement`, `build` and `finish` are `effect: true`, so a crash after they start is `unknown`, never a false failure |
 
 ## Stages: stand-ins or Claude Code
@@ -148,7 +148,8 @@ review. Each is started once.
   without losing a run or a question. To stop a run, `kill` the process the list
   names: its engine and stages stop with it. Its log is `log.txt` in its folder.
 - **Nothing is tried again by itself.** A run that failed or was cut off is listed under
-  "Look at these", with a button to start it again, on a branch of its own.
+  "Look at these", with a button to start it again, on a branch of its own. A change
+  the review still objects to is listed there as well, without that button.
 - **The list** shows the runs started by hand too. An answer goes to the desk of the
   run that asked, which checks and records it. The page is on 127.0.0.1 only,
   behind a key in `runs/.decisions-token`, so its address can be bookmarked.

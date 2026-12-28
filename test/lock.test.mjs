@@ -189,6 +189,22 @@ test('with FACTORY_OPEN_PR=1 exactly the checked commit is pushed', async (t) =>
   assert.equal(execFileSync('git', ['-C', origin, 'rev-parse', payload.branch], { encoding: 'utf8' }).trim(), payload.commit);
 });
 
+test('with FACTORY_OPEN_PR=1 a branch the review still objects to is not pushed', async (t) => {
+  const w = world(t, { ...base, review: [{ verdict: 'fix', findings: ['math.mjs:1 is wrong'] }] });
+  const origin = mkdtempSync(join(tmpdir(), 'factory-origin-'));
+  execFileSync('git', ['init', '-q', '--bare', origin]);
+  execFileSync('git', ['-C', w.repo, 'remote', 'add', 'origin', origin]);
+  process.env.FACTORY_OPEN_PR = '1';
+  t.after(() => delete process.env.FACTORY_OPEN_PR);
+  const { payload } = await w.implement();
+  const { payload: reviewed, to } = await decide('review', { ...payload, builds: 3 });
+  assert.deepEqual(to, ['finish']);
+  const { payload: end } = await decide('finish', reviewed);
+  assert.match(end.outcome, /^not ready: the review still objects/);
+  assert.deepEqual(end.findings, ['math.mjs:1 is wrong']);
+  assert.equal(execFileSync('git', ['-C', origin, 'for-each-ref'], { encoding: 'utf8' }), '');
+});
+
 test('tests that pass before the code are sent back once with the reason, then the task stops', async (t) => {
   const empty = { ...tests, sh: commit('echo "" > test/double.test.mjs') };
   const w = world(t, { ...base, tests: [empty, tests] });
