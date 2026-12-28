@@ -10,7 +10,7 @@
 // Locked are the files the tests step changed, every test the repository already
 // had, and the npm script the command goes through. Adding a test is allowed.
 import { spawn, spawnSync } from 'node:child_process';
-import { readFileSync } from 'node:fs';
+import { existsSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { stopping } from './serve.mjs';
 
@@ -95,6 +95,24 @@ export function run(cwd, command, ms = RUN_MS) {
       done({ ok: code === 0 && !late, late, why: `${command.join(' ')}: ${late ? `still running after ${ms / 1000} s` : `exit ${code ?? sig}`}\n${out.trim()}` });
     });
   });
+}
+
+const INSTALL_MS = 10 * 60_000;
+
+/**
+ * Installs a fresh worktree's npm dependencies, as its lockfile has them, so no
+ * stage finds a checkout that can't build. Resolves to why it could not, or ''.
+ * A repository without dependencies, or one that uses another package manager, is left as it is.
+ */
+export async function install(cwd, ms = INSTALL_MS) {
+  const has = (f) => existsSync(join(cwd, f));
+  if (!has('package.json') || ['pnpm-lock.yaml', 'yarn.lock', 'bun.lock', 'bun.lockb'].some(has)) return '';
+  const p = JSON.parse(readFileSync(join(cwd, 'package.json'), 'utf8'));
+  if (![p.dependencies, p.devDependencies, p.optionalDependencies].some((d) => Object.keys(d ?? {}).length) && !p.workspaces) return '';
+  const locked = has('package-lock.json') || has('npm-shrinkwrap.json');
+  // Without a lockfile it writes none: that would be a change nobody asked for.
+  const r = await run(cwd, ['npm', ...(locked ? ['ci'] : ['install', '--no-package-lock']), '--no-audit', '--no-fund'], ms);
+  return r.ok ? '' : r.why;
 }
 
 /** What the tests step changed since `before`. */

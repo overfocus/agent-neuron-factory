@@ -10,7 +10,7 @@ import { existsSync, mkdirSync } from 'node:fs';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { judge, live } from './judge.mjs';
-import { broken, changedSince, edited, git, head, lock, problemWith, run, uncommitted, untracked } from './lock.mjs';
+import { broken, changedSince, edited, git, head, install, lock, problemWith, run, uncommitted, untracked } from './lock.mjs';
 
 const WORK = resolve(dirname(fileURLToPath(import.meta.url)), '..', 'work');
 const MAX_BUILDS = 3;
@@ -50,15 +50,20 @@ const GATES = {
 };
 const REVISE = { 'gate-triage': 'spec', 'gate-design': 'design', 'gate-spec': 'spec', 'gate-security': 'implement' };
 
-/** The task's own worktree and branch, made by the first stage that writes (real stages only). */
-function worktree(task) {
+/**
+ * The task's own worktree and branch, made by the first stage that writes (real
+ * stages only), with its dependencies installed. `unready` is why they are not:
+ * nothing can be checked there, so the task stops before a model is paid for.
+ */
+async function worktree(task) {
   const branch = `feat/factory-${task.id.toLowerCase().replace(/[^a-z0-9-]/g, '-')}`;
   if (!live()) return { branch };
   if (task.worktree && existsSync(task.worktree)) return { branch, worktree: task.worktree };
   mkdirSync(WORK, { recursive: true });
   const dir = join(WORK, branch.replace(/\//g, '-'));
   git(task.repo, 'worktree', 'add', '-b', branch, dir);
-  return { branch, worktree: dir };
+  const unready = await install(dir);
+  return { branch, worktree: dir, ...(unready && { unready }) };
 }
 
 /** A task that ends without a pull request, and why. */
@@ -108,7 +113,8 @@ const STAGES = {
     // A rebuild is held to the tests of the first build.
     if (task.tests || task.builds) return { payload: task };
     if (task.risk === 'low') return { payload: { ...task, tests: { none: 'low risk' }, log: [...task.log, 'tests: none written, the change is low risk'] } };
-    let t = { ...task, ...worktree(task) };
+    let t = { ...task, ...(await worktree(task)) };
+    if (t.unready) return { payload: stop(on(t, 'tests'), `the dependencies could not be installed: ${t.unready}`) };
     if (!live()) {
       const j = await judge('tests', t);
       return { payload: on(t, 'tests', { tests: { files: j.files, command: j.command } }) };
@@ -129,7 +135,8 @@ const STAGES = {
 
   async build(task) {
     if (task.stopped) return { payload: task };
-    const { verified, ...rest } = { ...task, ...worktree(task) };
+    const { verified, ...rest } = { ...task, ...(await worktree(task)) };
+    if (rest.unready) return { payload: stop(on(rest, 'build'), `the dependencies could not be installed: ${rest.unready}`) };
     const before = live() && head(rest.worktree);
     const j = await judge('build', { ...rest, ...(verified?.passed === false && { verified }) });
     const built = on(rest, 'build', { ...spent(rest, 'build', j), builds: (rest.builds ?? 0) + 1, built: { summary: j.summary, files: j.files, tests: j.tests } });
@@ -159,7 +166,9 @@ const STAGES = {
     const moved = head(t.worktree) === t.commit ? edited(t.worktree) : ['the commit'];
     const verified = moved.length
       ? { passed: false, checks: [...j.checks, `verify changed ${moved.join(', ')}, so it did not check the commit`] }
-      : { passed: j.passed, checks: j.checks, commit: t.commit };
+      : { passed: j.passed && !j.setup, checks: j.checks, commit: t.commit };
+    // Building the same change again would not mend the checkout.
+    if (!moved.length && j.setup) return { payload: { ...stop(t, `the change could not be checked, because of the setup and not the change: ${j.setup}`), verified } };
     return { payload: { ...t, verified, leftovers: untracked(t.worktree) } };
   },
 
