@@ -44,8 +44,10 @@ const STAGES = {
     tools: 'read',
   },
   triage: {
-    schema: obj({ summary: str, questions: strs, recommend: { enum: ['spec', 'design', 'implement', 'stop'] } }),
-    stub: (t) => ({ summary: `scope of ${t.id} is unclear`, questions: [t.ask], recommend: 'spec' }),
+    schema: obj({ summary: str, questions: strs, ways: { type: 'array', items: obj({ label: str, what: str }) }, recommend: { enum: ['spec', 'design', 'implement', 'stop'] } }),
+    stub: (t) => (t.ask.includes('[choice]')
+      ? { summary: `${t.id} can be done in two ways`, questions: [], ways: [{ label: 'Send it later', what: 'the timing changes' }, { label: 'Draw it faster', what: 'the look changes' }], recommend: 'implement' }
+      : { summary: `scope of ${t.id} is unclear`, questions: [t.ask], ways: [], recommend: 'spec' }),
     tools: 'read',
   },
   design: {
@@ -87,7 +89,7 @@ const STAGES = {
   },
   review: {
     schema: obj({ verdict: { enum: ['pass', 'fix'] }, findings: strs }),
-    stub: (t) => (t.ask.includes('[flaw]') && !t.reviews ? { verdict: 'fix', findings: ['one finding'] } : { verdict: 'pass', findings: [] }),
+    stub: (t) => (t.ask.includes('[flaws]') || (t.ask.includes('[flaw]') && !t.reviews) ? { verdict: 'fix', findings: ['one finding'] } : { verdict: 'pass', findings: [] }),
     tools: 'read',
   },
   // The QA graph (qa.network.json).

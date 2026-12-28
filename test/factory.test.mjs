@@ -6,6 +6,7 @@ import { mkdtempSync, readFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { test } from 'node:test';
+import { decisions } from '../lib/decisions.mjs';
 import { check, FACTORY, QA, ROOT, runFactory, runQa, tasks } from '../lib/engine.mjs';
 
 const dir = () => mkdtempSync(join(tmpdir(), 'factory-'));
@@ -61,6 +62,39 @@ test('triage asks a person; a spec is sent back once, then approved and built', 
     'tests', 'build', 'verify', 'after-implement', 'review', 'finish',
   ]);
   assert.equal(t.outcome, 'pull request opened from feat/factory-t-5');
+});
+
+test('several ways to build it get a button each, and the one pressed is the one built', async () => {
+  const seen = [];
+  const choose = (option) => (item) => (seen.push(item), option);
+  const ask = (id) => [{ id, ask: 'The results leave too early [choice]' }];
+  const { result } = await runFactory(ask('T-10'), { dir: dir(), person: choose('way-2') });
+  assert.deepEqual(seen[0].payload.options.map((o) => [o.id, o.label]), [
+    ['way-1', 'Build it: Send it later'], ['way-2', 'Build it: Draw it faster'], ['spec', 'Write a spec first'], ['design', 'Mock it up'], ['stop', 'Stop'],
+  ]);
+  assert.equal(seen[0].payload.proposal, 'way-1');
+  const t = tasks(result)['T-10'];
+  assert.deepEqual(t.route.slice(0, 5), ['start', 'triage', 'gate-triage:way-2', 'tests', 'build']);
+  assert.deepEqual(t.way, { label: 'Draw it faster', what: 'the look changes' });
+  assert.equal(t.ways, undefined);
+  assert.ok(t.log.includes('gate-triage: a person chose: Draw it faster'));
+  // The other buttons still go where they say.
+  const stopped = await runFactory(ask('T-11'), { dir: dir(), person: choose('stop') });
+  assert.deepEqual(tasks(stopped.result)['T-11'].route, ['start', 'triage', 'gate-triage:stop', 'finish']);
+});
+
+test('a review that still objects after the last build ends as not ready, and the decision list says so', async () => {
+  const runs = dir();
+  const { code, result } = await runFactory([{ id: 'T-13', ask: 'Bump the login config timeout [flaws]' }], { dir: join(runs, 'one'), runs });
+  assert.equal(code, 0);
+  const t = tasks(result)['T-13'];
+  assert.equal(t.builds, 3);
+  assert.equal(t.unresolved, true);
+  assert.equal(t.outcome, 'not ready: the review still objects to feat/factory-t-13, not pushed');
+  assert.match(t.log.at(-1), /1 finding\(s\) left after 3 builds/);
+  const l = await decisions(runs);
+  assert.deepEqual(l.done, []);
+  assert.deepEqual(l.look.map((r) => [r.id, r.outcome, r.detail]), [['T-13', t.outcome, ['one finding']]]);
 });
 
 test('a mock-up the person stops ends without a pull request', async () => {
