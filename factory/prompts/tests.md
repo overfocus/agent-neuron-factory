@@ -3,7 +3,7 @@
 Write the tests for this change, before any of its code exists. Someone else writes the code, and may not change your tests. Work from the `spec` and its `checks` if there are any, otherwise from the ask. Test what the change must do, through the interface the repository's own tests use, and not how it is done.
 
 - Change only tests and what only they use (fixtures, helpers). Write none of the change itself. If the change makes an existing test wrong, update that test now: it is locked too.
-- This is a fresh worktree: if the repository has dependencies, run `npm install` first.
+- This is a fresh worktree. Its npm dependencies are already installed.
 - The tests must fail now because the behaviour is missing, not because of a missing dependency or a mistake in the test, and pass once it is there. Read the failure to be sure.
 - Commit them on this branch. Never push and never touch `main`.
 - If `testsProblem` is there, your last attempt could not be used. It says why: fix that.

@@ -71,8 +71,8 @@ const STAGES = {
     resume: ['build', 'spec'],
   },
   verify: {
-    schema: obj({ passed: { type: 'boolean' }, checks: strs }),
-    stub: (t) => ({ passed: true, checks: /\b(page|button|form|screen|ui)\b/.test(text(t)) ? ['browser: clicked through the change'] : ['tests'] }),
+    schema: obj({ passed: { type: 'boolean' }, checks: strs, setup: str }),
+    stub: (t) => ({ passed: true, setup: '', checks: /\b(page|button|form|screen|ui)\b/.test(text(t)) ? ['browser: clicked through the change'] : ['tests'] }),
     tools: 'check',
   },
   'after-implement': {

@@ -2,7 +2,7 @@
 // `claude` does for each stage what the test says: shell commands, then an answer.
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
-import { chmodSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
+import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { delimiter, join } from 'node:path';
 import { test } from 'node:test';
@@ -49,6 +49,7 @@ fs.writeSync(1, JSON.stringify({ type: 'result', subtype: 'success', is_error: f
     repo,
     id,
     head: (p) => git(p.worktree, 'rev-parse', 'HEAD'),
+    log: join(at, 'calls'),
     calls: (stage) => readFileSync(join(at, 'calls'), 'utf8').trim().split('\n').map((l) => JSON.parse(l)).filter((c) => c.stage === stage),
     /** The implement stage, step by step, and what after-implement does with it. */
     async implement(task = {}) {
@@ -57,6 +58,17 @@ fs.writeSync(1, JSON.stringify({ type: 'result', subtype: 'success', is_error: f
       return decide('after-implement', p);
     },
   };
+}
+
+/** Gives the world's repository one dependency, without a lockfile. */
+function depends({ repo }, dep) {
+  mkdirSync(join(repo, 'dep'));
+  writeFileSync(join(repo, 'dep', 'package.json'), JSON.stringify({ name: 'dep', version: '1.0.0' }));
+  writeFileSync(join(repo, 'dep', 'index.js'), '');
+  writeFileSync(join(repo, '.gitignore'), 'node_modules\n');
+  writeFileSync(join(repo, 'package.json'), JSON.stringify({ type: 'module', scripts: { test: 'node --test' }, dependencies: { dep } }));
+  execFileSync('git', ['-C', repo, 'add', '-A']);
+  execFileSync('git', ['-C', repo, 'commit', '-q', '-m', 'a dependency']);
 }
 
 const commit = (sh) => `${sh} && git add -A && git commit -q -m work`;
@@ -216,6 +228,38 @@ test('a test run that hangs is killed with what it started', async (t) => {
   assert.equal(r.ok, false);
   assert.match(r.why, /still running after 1.5 s/);
   assert.throws(() => process.kill(Number(r.why.match(/pid (\d+)/)[1]), 0));
+});
+
+test('a fresh worktree has its dependencies before a stage starts, and nothing else changed', async (t) => {
+  const w = world(t, { ...base, tests: [{ ...tests, sh: `test -e node_modules/dep/index.js && ${tests.sh}` }] });
+  depends(w, 'file:./dep');
+  const { payload, to } = await w.implement();
+  assert.deepEqual(to, ['finish']);
+  assert.ok(payload.verified.passed);
+  assert.deepEqual(payload.leftovers, []);
+});
+
+test('dependencies that cannot be installed stop the task before a model is asked', async (t) => {
+  for (const risk of ['normal', 'low']) {
+    const w = world(t, base);
+    depends(w, 'file:./gone.tgz');
+    const { payload, to } = await w.implement({ risk });
+    assert.deepEqual(to, ['finish']);
+    assert.match(payload.why, /could not be installed/);
+    assert.equal(existsSync(w.log), false);
+    assert.equal((await decide('finish', payload)).payload.outcome, 'stopped');
+  }
+});
+
+test('a check the setup stopped ends the task with its reason, without another build', async (t) => {
+  // It says passed as well: what was not checked did not pass.
+  const w = world(t, { ...base, verify: [{ passed: true, checks: ['no build'], setup: 'next: command not found' }] });
+  const { payload, to } = await w.implement();
+  assert.deepEqual(to, ['finish']);
+  assert.equal(payload.verified.passed, false);
+  assert.match(payload.why, /setup.*next: command not found/);
+  assert.equal(w.calls('build').length, 1);
+  assert.equal(w.calls('after-implement').length, 0);
 });
 
 test('on the engine: a broken lock stops the task with its reason, a kept one leaves a branch', async (t) => {
