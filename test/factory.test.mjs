@@ -6,6 +6,7 @@ import { mkdtempSync, readFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { test } from 'node:test';
+import { waysIn } from '../factory/stages.mjs';
 import { decisions } from '../lib/decisions.mjs';
 import { check, FACTORY, QA, ROOT, runFactory, runQa, tasks } from '../lib/engine.mjs';
 
@@ -81,6 +82,12 @@ test('several ways to build it get a button each, and the one pressed is the one
   // The other buttons still go where they say.
   const stopped = await runFactory(ask('T-11'), { dir: dir(), person: choose('stop') });
   assert.deepEqual(tasks(stopped.result)['T-11'].route, ['start', 'triage', 'gate-triage:stop', 'finish']);
+});
+
+test('the ways a model names are made fit for buttons', () => {
+  const way = (label) => ({ label, what: 'x' });
+  assert.deepEqual(waysIn([way(' Later '), way(''), way('later'), way('a\nb'), way('c'), way('d'), way('e')]).map((w) => w.label), ['Later', 'a b', 'c', 'd']);
+  assert.equal(waysIn([way('z'.repeat(500))])[0].label.length, 60);
 });
 
 test('a review that still objects after the last build ends as not ready, and the decision list says so', async () => {

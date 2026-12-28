@@ -42,6 +42,15 @@ function checkpoint(task, name, title, notes, options, recommended) {
   };
 }
 
+/** The ways a judgement names, fit for buttons: each with a short label of its own, four at most. */
+function waysIn(list) {
+  const seen = new Set();
+  return list
+    .map((w) => ({ label: w.label.trim().replace(/\s+/g, ' ').slice(0, 60), what: w.what.trim() }))
+    .filter((w) => w.label && !seen.has(w.label.toLowerCase()) && seen.add(w.label.toLowerCase()))
+    .slice(0, MAX_WAYS);
+}
+
 /** Where each gate sends a choice; a choice it does not know (an edited reply) is a revise, with the text kept in the log. */
 const GATES = {
   'gate-triage': { design: 'design', spec: 'spec', implement: 'implement', stop: 'finish' },
@@ -89,7 +98,8 @@ const STAGES = {
   async triage(task) {
     const j = await judge('triage', task);
     // Several ways to build it: a button each, so that a press says which. A plain "Build it" would leave it to the builder.
-    const ways = j.ways.length > 1 ? j.ways.slice(0, MAX_WAYS) : [];
+    const found = waysIn(j.ways);
+    const ways = found.length > 1 ? found : [];
     const t = on(task, 'triage', { ...spent(task, 'triage', j), ...(ways.length && { ways }), log: [...task.log, `triage: ${j.summary}`] });
     const said = ways.length && j.recommend === 'implement' ? ways[0].label : j.recommend;
     return checkpoint(t, 'triage', `What should happen to ${task.id}?`, [j.summary, ...j.questions, ...ways.map((w) => `${w.label}: ${w.what}`), `Recommended: ${said}`], [
@@ -215,7 +225,7 @@ const STAGES = {
       return { payload: { ...t, log: [...t.log, `review: ${j.findings.length} finding(s), sent back`] }, to: ['implement'] };
     }
     // No build is left to answer it: the branch is handed over as one the review objects to, not as ready.
-    if (j.verdict === 'fix') return { payload: { ...t, unresolved: true, log: [...t.log, `review: ${j.findings.length} finding(s) left after ${t.builds} builds, the most allowed`] }, to: ['finish'] };
+    if (j.verdict === 'fix') return { payload: { ...t, unresolved: true, log: [...t.log, `review: ${j.findings.length} finding(s) left after ${t.builds} builds: not built again`] }, to: ['finish'] };
     return { payload: t, to: ['finish'] };
   },
 
@@ -253,6 +263,8 @@ function gate(name, inputs) {
   const out = on(task, `${name}:${known ? choice : 'revise'}`, known ? {} : { log: [...task.log, `${name}: a person wrote: ${choice}`] });
   return { payload: known === 'finish' ? { ...out, stopped: true } : out, to: [known ?? REVISE[name]] };
 }
+
+export { waysIn };
 
 export async function decide(stage, payload, inputs) {
   if (stage in GATES) return gate(stage, inputs ?? [payload]);
