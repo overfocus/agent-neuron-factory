@@ -8,10 +8,12 @@
 //   run()           the locked command, run by the factory
 //
 // Locked are the files the tests step changed, every test the repository already
-// had, and the npm script the command goes through. Adding a test is allowed.
+// had, the npm script the command goes through, and in a repository with a
+// factory.json (project.mjs) that file and what it lists. Adding a test is allowed.
 import { spawn, spawnSync } from 'node:child_process';
 import { existsSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
+import { FILE, project } from './project.mjs';
 import { stopping } from './serve.mjs';
 
 const RUN_MS = 5 * 60_000;
@@ -36,8 +38,8 @@ export const untracked = (cwd) => paths(cwd, 'ls-files', '--others', '--exclude-
 /** What is in the worktree and not in its commit: what is checked here would not be what is shipped. */
 export const uncommitted = (cwd, known = []) => [...edited(cwd), ...untracked(cwd).filter((f) => !known.includes(f))];
 
-/** A command is an argv the write tools allow too: npm test, npm run <script>, node <file>. It never goes through a shell. */
-const allowed = ([bin, ...rest]) => (bin === 'npm' && (rest[0] === 'test' || (rest[0] === 'run' && rest.length > 1))) || (bin === 'node' && rest.length > 0);
+/** A command is an argv the write tools allow too: the repository's own test command, or npm test, npm run <script>, node <file>. It never goes through a shell. */
+const allowed = ([bin, ...rest], own) => own ? own.test.every((w, i) => w === [bin, ...rest][i]) : (bin === 'npm' && (rest[0] === 'test' || (rest[0] === 'run' && rest.length > 1))) || (bin === 'node' && rest.length > 0);
 
 /** The npm script a command goes through, with its pre and post scripts, as text; '' for none. */
 function script(cwd, [bin, ...rest]) {
@@ -100,11 +102,24 @@ export function run(cwd, command, ms = RUN_MS) {
 const INSTALL_MS = 10 * 60_000;
 
 /**
- * Installs a fresh worktree's npm dependencies, as its lockfile has them, so no
+ * Runs the `setup` of a repository that says one. Otherwise it installs a fresh worktree's npm dependencies, as its lockfile has them, so no
  * stage finds a checkout that can't build. Resolves to why it could not, or ''.
  * A repository without dependencies, or one that uses another package manager, is left as it is.
  */
 export async function install(cwd, ms = INSTALL_MS) {
+  let own;
+  try {
+    own = project(cwd);
+  } catch (e) {
+    return e.message;
+  }
+  if (own?.setup) {
+    const r = await run(cwd, own.setup, ms);
+    if (!r.ok) return r.why;
+    // Left as it is, every step after this one would be blamed for it.
+    const left = uncommitted(cwd);
+    return left.length ? `\`${own.setup.join(' ')}\` changed or left files that git does not ignore: ${left.join(', ')}` : '';
+  }
   const has = (f) => existsSync(join(cwd, f));
   if (!has('package.json') || ['pnpm-lock.yaml', 'yarn.lock', 'bun.lock', 'bun.lockb'].some(has)) return '';
   const p = JSON.parse(readFileSync(join(cwd, 'package.json'), 'utf8'));
@@ -124,9 +139,11 @@ export async function problemWith(cwd, before, said) {
   if (dirty) return `These changes are not committed:\n${dirty}`;
   const changed = changedSince(cwd, before);
   if (!changed.length) return 'No test was committed.';
+  if (changed.includes(FILE)) return `You changed ${FILE}. Only a person may.`;
   const extra = changed.filter((f) => !said.files.includes(f));
   if (extra.length) return `You changed files that are not in \`files\`: ${extra.join(', ')}. Change tests and what only they use, nothing else, and list all of it.`;
-  if (!allowed(said.command)) return `\`command\` must be npm test, npm run <script> or node <file>, as a list of words. It was: ${JSON.stringify(said.command)}`;
+  const own = project(cwd, before);
+  if (!allowed(said.command, own)) return `\`command\` must be ${own ? `${own.test.join(' ')}, with more words after it if you like` : 'npm test, npm run <script> or node <file>'}, as a list of words. It was: ${JSON.stringify(said.command)}`;
   const r = await run(cwd, said.command);
   if (r.late) return `The command did not run to its end. ${r.why}`;
   if (r.ok) return `The new tests pass before the code is written, so they prove nothing. ${r.why}`;
@@ -135,11 +152,16 @@ export async function problemWith(cwd, before, said) {
 
 export const lock = (cwd, before, { command }) => ({ at: git(cwd, 'rev-parse', 'HEAD'), files: changedSince(cwd, before), command, script: script(cwd, command) });
 
+/** Whether factory.json is another one than at the commit, in a commit or in the working copy. */
+export const rewrote = (cwd, before) => paths(cwd, 'diff', '--name-only', '--no-renames', '-z', before, '--', FILE).length > 0 || changedSince(cwd, before).includes(FILE) || untracked(cwd).includes(FILE);
+
 /** What the lock holds and the worktree no longer does; empty when it is kept. */
 export function broken(cwd, { at, files, command, script: was }) {
   const there = new Set(paths(cwd, 'ls-tree', '-r', '--name-only', '-z', at));
+  const held = project(cwd, at)?.locked ?? [];
+  const kept = (f) => files.includes(f) || TEST_FILE.test(f) || held.some((p) => f === p || f.startsWith(`${p}/`));
   // Against the worktree, so an edit that was not committed counts too.
-  const changed = paths(cwd, 'diff', '--name-only', '--no-renames', '-z', at).filter((f) => there.has(f) && (files.includes(f) || TEST_FILE.test(f)));
+  const changed = paths(cwd, 'diff', '--name-only', '--no-renames', '-z', at).filter((f) => (there.has(f) ? kept(f) : held.some((p) => f === p || f.startsWith(`${p}/`))));
   let now;
   try {
     now = script(cwd, command);

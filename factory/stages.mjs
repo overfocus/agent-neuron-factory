@@ -10,7 +10,7 @@ import { existsSync, mkdirSync } from 'node:fs';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { judge, live } from './judge.mjs';
-import { broken, changedSince, edited, git, head, install, lock, problemWith, run, uncommitted, untracked } from './lock.mjs';
+import { broken, changedSince, edited, git, head, install, lock, problemWith, rewrote, run, uncommitted, untracked } from './lock.mjs';
 
 const WORK = resolve(dirname(fileURLToPath(import.meta.url)), '..', 'work');
 const MAX_BUILDS = 3;
@@ -76,6 +76,9 @@ async function worktree(task) {
   return { branch, worktree: dir, ...(unready && { unready }) };
 }
 
+/** An agent wrote the file that says what agents may run. Not sent back: the next one would run on what it says. */
+const REWROTE = 'an agent changed factory.json, which only a person may';
+
 /** A task that ends without a pull request, and why. */
 const stop = (t, why) => ({ ...t, stopped: true, why, log: [...t.log, `stopped: ${why}`] });
 
@@ -139,6 +142,7 @@ const STAGES = {
     for (let n = 1; n <= MAX_TESTS; n++) {
       const j = await judge('tests', problem ? { ...t, testsProblem: problem } : t);
       t = { ...t, ...spent(t, 'tests', j) };
+      if (rewrote(t.worktree, before)) return { payload: stop(on(t, 'tests'), REWROTE) };
       if (!j.files.length && !git(t.worktree, 'status', '--porcelain') && !changedSince(t.worktree, before).length) {
         return { payload: on(t, 'tests', { tests: { none: j.summary }, log: [...t.log, `tests: none written: ${j.summary}`] }) };
       }
@@ -159,6 +163,7 @@ const STAGES = {
     // From here on the task is about this commit: it is what the tests run on, verify and review read, and finish ships.
     const t = { ...built, commit: head(built.worktree) };
     const failed = (why) => ({ payload: { ...t, verified: { passed: false, checks: [why] } } });
+    if (rewrote(t.worktree, before)) return { payload: stop(t, REWROTE) };
     const touched = t.tests?.at ? broken(t.worktree, t.tests) : [];
     if (touched.length) return { payload: stop(t, `the builder changed locked tests: ${touched.join(', ')}`) };
     const loose = uncommitted(t.worktree, t.leftovers);

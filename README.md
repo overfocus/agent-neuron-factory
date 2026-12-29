@@ -118,6 +118,10 @@ npm run ask -- "Mock up a settings page"        # prints the desk's address: cho
 npm run ask -- "Fix the typo in the README" --repo ../some-checkout --real
 ```
 
+A repository that is not an npm project says how it is tested in a `factory.json` at its root, which only a person may change:
+`{ "test": "make test", "setup": "make deps", "run": ["make"], "locked": ["Makefile"] }`. Its fields are explained in
+[`factory/project.mjs`](factory/project.mjs).
+
 Each run writes its inputs, trace and result under `runs/`. The `ENGINE` file
 pins the agent-neuron commit this repo was last proven against. `npm run pin`
 moves it.
