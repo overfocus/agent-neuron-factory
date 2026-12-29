@@ -17,6 +17,7 @@ import { existsSync, readdirSync } from 'node:fs';
 import { homedir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { toolsIn } from './project.mjs';
 import { stopping } from './serve.mjs';
 
 const TRIES = 2;
@@ -107,7 +108,7 @@ function once(name, { prompt, schema, tools, settings, cwd, session }) {
     '--output-format', 'stream-json', '--verbose', '--include-partial-messages',
     '--json-schema', JSON.stringify(schema),
     '--permission-mode', 'dontAsk',
-    '--allowedTools', ...TOOLS[tools],
+    '--allowedTools', ...toolsIn(cwd, TOOLS[tools]),
     ...readOnly(tools),
     '--max-budget-usd', String(settings.maxBudgetUsd),
   ];
